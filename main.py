@@ -1,37 +1,44 @@
 import os
-from aiogram import Bot, Dispatcher, F, types
+from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile
-from aiogram.filters import CommandStart
+from aiogram.types import FSInputFile
+from aiogram.filters import Command
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 from dotenv import load_dotenv
 
 load_dotenv()
 
-TOKEN = os.getenv("TELEGRAM_TOKEN")
+TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-bot = Bot(token=TOKEN, default=types.DefaultBotProperties(parse_mode=ParseMode.HTML))
+bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
 
-@dp.message(CommandStart())
-async def handle_start(message: Message):
-    photo_path = "images/photo1.jpg"
-    image = FSInputFile(photo_path)
-    caption = (
-        "<b>Добро пожаловать в SmartCloserBot!</b>\n\n"
-        "<i>Этот бот создан для того, чтобы продавать за вас. 🤖💬</i>\n\n"
-        "📸 Ниже — пример того, как может выглядеть визуальное сопровождение\n"
-        "🧠 Он может рассказывать, подсказывать, закрывать клиента на покупку\n"
-        "⏱ Экономит время и работает 24/7\n\n"
-        "<b>Попробуйте прямо сейчас написать любой вопрос, связанный с продуктом!</b>"
-    )
-    await bot.send_photo(chat_id=message.chat.id, photo=image, caption=caption)
+@dp.message(Command("start"))
+async def handle_start(message: types.Message):
+    image_path = "images/photo1.jpg"
 
-@dp.message(F.text)
-async def fallback(message: Message):
-    await message.answer("✨ Я демонстрационный бот и пока умею только принимать приветствия! Напиши /start ✨")
+    if not os.path.exists(image_path):
+        await message.answer("😔 Картинка презентации не найдена.")
+        return
+
+    photo = FSInputFile(image_path)
+    caption = (
+        "<b>✨ SmartCloser Bot ✨</b>\n\n"
+        "Добро пожаловать! Этот бот — не просто ассистент.\n"
+        "Он умеет:\n"
+        "• Вовлекать клиента 🔥\n"
+        "• Отвечать на возражения 💬\n"
+        "• Закрывать продажи 🚀\n\n"
+        "Всё это — без выходных и с идеальной вежливостью.\n"
+        "<i>Представьте, как он экономит ваше время и увеличивает прибыль...</i>"
+    )
+    await message.answer_photo(photo=photo, caption=caption, parse_mode=ParseMode.HTML)
+
+@dp.message()
+async def handle_message(message: types.Message):
+    await message.answer("💡 Напиши /start, чтобы увидеть, на что я способен!")
 
 async def on_startup(app):
     await bot.set_webhook(WEBHOOK_URL)
