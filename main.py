@@ -1,7 +1,7 @@
 import os
 from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
-from aiogram.types import FSInputFile
+from aiogram.types import Message, InputFile
 from aiogram.filters import Command
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
@@ -16,29 +16,16 @@ bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
 
 @dp.message(Command("start"))
-async def handle_start(message: types.Message):
-    image_path = "images/photo1.jpg"
+async def start_handler(message: Message):
+    # Абсолютный путь к изображению относительно текущего файла
+    image_path = os.path.join(os.path.dirname(__file__), "images", "photo1.jpg")
 
     if not os.path.exists(image_path):
-        await message.answer("😔 Картинка презентации не найдена.")
+        await message.answer("⚠️ Картинка презентации не найдена.")
         return
 
-    photo = FSInputFile(image_path)
-    caption = (
-        "<b>✨ SmartCloser Bot ✨</b>\n\n"
-        "Добро пожаловать! Этот бот — не просто ассистент.\n"
-        "Он умеет:\n"
-        "• Вовлекать клиента 🔥\n"
-        "• Отвечать на возражения 💬\n"
-        "• Закрывать продажи 🚀\n\n"
-        "Всё это — без выходных и с идеальной вежливостью.\n"
-        "<i>Представьте, как он экономит ваше время и увеличивает прибыль...</i>"
-    )
-    await message.answer_photo(photo=photo, caption=caption, parse_mode=ParseMode.HTML)
-
-@dp.message()
-async def handle_message(message: types.Message):
-    await message.answer("💡 Напиши /start, чтобы увидеть, на что я способен!")
+    image = InputFile(image_path)
+    await message.answer_photo(image, caption="✨ Вот на что я способен!")
 
 async def on_startup(app):
     await bot.set_webhook(WEBHOOK_URL)
