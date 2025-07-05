@@ -1,7 +1,7 @@
 import os
 from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
-from aiogram.types import Message, InputFile
+from aiogram.types import Message, FSInputFile
 from aiogram.filters import CommandStart
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
@@ -14,14 +14,14 @@ TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
+openai.api_key = OPENAI_API_KEY
+
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
 
-openai.api_key = OPENAI_API_KEY
-
 @dp.message(CommandStart())
 async def handle_start(message: Message):
-    image = InputFile("images/photo1.jpg")
+    image = FSInputFile("images/photo1.jpg")
     await message.answer_photo(
         photo=image,
         caption=(
@@ -38,6 +38,10 @@ async def handle_start(message: Message):
 @dp.message()
 async def handle_message(message: Message):
     user_input = message.text
+    if not user_input:
+        await message.answer("⛔ Пустое сообщение — не могу ответить.")
+        return
+
     response = openai.ChatCompletion.create(
         model="gpt-3.5-turbo",
         messages=[
