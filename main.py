@@ -1,10 +1,10 @@
 import os
+import openai
 from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
-from openai import OpenAI
 
 # Переменные окружения
 TOKEN = os.getenv("TOKEN")
@@ -14,7 +14,7 @@ WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 # Инициализация
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
-client = OpenAI(api_key=OPENAI_API_KEY)
+openai.api_key = OPENAI_API_KEY
 
 # Хэндлер на текст
 @dp.message()
@@ -22,19 +22,19 @@ async def handle_message(message: types.Message):
     await bot.send_chat_action(message.chat.id, "typing")
 
     user_input = message.text
-    response = client.chat.completions.create(
+    response = openai.ChatCompletion.create(
         model="gpt-3.5-turbo",
         messages=[
-            {"role": "system", "content": "Ты умная, немного язвительная, с упрямым нравом, флиртуешь, капризничаешь, но всегда помогаешь. Стиль — смесь нежности, колкости и иронии."},
+            {"role": "system", "content": "Ты умна, язвительна, флиртуешь, капризничаешь, но всегда помогаешь. Стиль — смесь нежности, колкости и иронии."},
             {"role": "user", "content": user_input},
         ],
         max_tokens=500,
         temperature=0.8,
     )
-    answer = response.choices[0].message.content
+    answer = response["choices"][0]["message"]["content"]
     await message.answer(answer)
 
-# Запуск сервера
+# Запуск
 async def on_startup(app: web.Application):
     await bot.set_webhook(WEBHOOK_URL)
 
