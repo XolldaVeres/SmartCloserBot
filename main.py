@@ -17,15 +17,23 @@ dp = Dispatcher()
 
 @dp.message(Command("start"))
 async def start_handler(message: Message):
-    # Абсолютный путь к изображению относительно текущего файла
-    image_path = os.path.join(os.path.dirname(__file__), "images", "photo1.jpg")
+    image_path = os.path.join(os.path.dirname(__file__), "images", "presentation.jpg")
 
     if not os.path.exists(image_path):
-        await message.answer("⚠️ Картинка презентации не найдена.")
+        await message.answer("❌ Картинка не найдена. Попробуй позже.")
         return
 
     image = InputFile(image_path)
-    await message.answer_photo(image, caption="✨ Вот на что я способен!")
+    await message.answer_photo(image, caption="""
+<b>🤖 Добро пожаловать!</b>
+
+Этот бот — ваш будущий менеджер по продажам:
+• Отвечает мгновенно
+• Продаёт 24/7
+• Никогда не устает
+
+💬 Напишите что-нибудь, и увидите его в деле!
+""")
 
 async def on_startup(app):
     await bot.set_webhook(WEBHOOK_URL)
