@@ -1,14 +1,14 @@
 import logging
 import os
 from aiogram import Bot, Dispatcher, types
-from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 from aiogram.enums import ParseMode
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 from aiogram.utils.executor import start_webhook
 import openai
 
 logging.basicConfig(level=logging.INFO)
 
-API_TOKEN = os.getenv("TELEGRAM_TOKEN")  # переменная Railway
+API_TOKEN = os.getenv("TELEGRAM_TOKEN")  # Правильное имя переменной
 OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 WEBAPP_HOST = "0.0.0.0"
@@ -49,7 +49,7 @@ async def start_handler(message: types.Message):
     except Exception as e:
         await message.reply(f"Ошибка загрузки изображения: {e}")
 
-# Кнопки
+# Ответы на кнопки
 @dp.message_handler(lambda m: m.text in ["🔍 Что ты умеешь?", "💡 Почему это круто?", "🚀 Хочу себе такого!", "📅 Назначить встречу"])
 async def button_response(message: types.Message):
     if message.text == "🔍 Что ты умеешь?":
@@ -61,7 +61,7 @@ async def button_response(message: types.Message):
     elif message.text == "📅 Назначить встречу":
         await message.answer("Напиши удобное время — я передам создателю. Он добрый, не кусается 🫶")
 
-# ChatGPT
+# ChatGPT режим
 @dp.message_handler(lambda m: m.text not in ["/start"])
 async def smart_response(message: types.Message):
     prompt = f"Ты — ИИ SmartCloser. Твоя задача: отвечать умно, вежливо и с лёгким флиртом, убеждая купить такого же бота. Вопрос: {message.text}"
@@ -75,7 +75,7 @@ async def smart_response(message: types.Message):
     except Exception as e:
         await message.reply(f"Ошибка при обращении к ИИ: {e}")
 
-# Webhook запуск
+# Webhook
 async def on_startup(dp):
     await bot.set_webhook(WEBHOOK_URL)
 
