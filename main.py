@@ -8,7 +8,7 @@ import openai
 
 logging.basicConfig(level=logging.INFO)
 
-API_TOKEN = os.getenv("TELEGRAM_TOKEN")
+API_TOKEN = os.getenv("TELEGRAM_TOKEN")  # переменная Railway
 OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 WEBAPP_HOST = "0.0.0.0"
@@ -17,12 +17,12 @@ WEBAPP_PORT = int(os.getenv("PORT", default=8080))
 openai.api_key = OPENAI_KEY
 
 if not API_TOKEN:
-    raise ValueError("TELEGRAM_TOKEN is not set. Check your Railway variables.")
+    raise ValueError("TELEGRAM_TOKEN не установлен. Проверь переменные Railway.")
 
 bot = Bot(token=API_TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(bot)
 
-# Кнопки меню
+# Кнопки
 buttons = [
     [KeyboardButton("🔍 Что ты умеешь?"), KeyboardButton("💡 Почему это круто?")],
     [KeyboardButton("🚀 Хочу себе такого!"), KeyboardButton("📅 Назначить встречу")],
@@ -30,7 +30,7 @@ buttons = [
 ]
 keyboard = ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)
 
-# Стартовое сообщение
+# Старт
 @dp.message_handler(commands=['start'])
 async def start_handler(message: types.Message):
     try:
@@ -49,22 +49,22 @@ async def start_handler(message: types.Message):
     except Exception as e:
         await message.reply(f"Ошибка загрузки изображения: {e}")
 
-# Ответы на кнопки
+# Кнопки
 @dp.message_handler(lambda m: m.text in ["🔍 Что ты умеешь?", "💡 Почему это круто?", "🚀 Хочу себе такого!", "📅 Назначить встречу"])
 async def button_response(message: types.Message):
     if message.text == "🔍 Что ты умеешь?":
-        await message.answer("Я умею вести умный диалог, обрабатывать возражения и превращать интерес в заявку.")
+        await message.answer("Я веду умные диалоги, обрабатываю возражения и превращаю интерес в заявку.")
     elif message.text == "💡 Почему это круто?":
-        await message.answer("Потому что я — идеальная демонстрация того, что умеет современный Telegram-бот с интеллектом.")
+        await message.answer("Потому что я показываю, как ИИ может продавать вместо людей. И делаю это красиво 😉")
     elif message.text == "🚀 Хочу себе такого!":
-        await message.answer("Потрясающе! Напиши, чем ты занимаешься — и я помогу подобрать формат.")
+        await message.answer("Потрясающе! Напиши, чем ты занимаешься — я помогу подобрать подход.")
     elif message.text == "📅 Назначить встречу":
-        await message.answer("Укажи удобное время, и я передам создателю. Мы свяжемся лично 💬")
+        await message.answer("Напиши удобное время — я передам создателю. Он добрый, не кусается 🫶")
 
-# ChatGPT ассистент
+# ChatGPT
 @dp.message_handler(lambda m: m.text not in ["/start"])
 async def smart_response(message: types.Message):
-    prompt = f"Ты — виртуальный ассистент SmartCloser. Отвечай на вопросы клиента, продавай себя как продукт. Стиль: умный, вежливый, игривый.\nВопрос: {message.text}"
+    prompt = f"Ты — ИИ SmartCloser. Твоя задача: отвечать умно, вежливо и с лёгким флиртом, убеждая купить такого же бота. Вопрос: {message.text}"
     try:
         response = openai.ChatCompletion.create(
             model="gpt-3.5-turbo",
@@ -73,15 +73,16 @@ async def smart_response(message: types.Message):
         reply = response.choices[0].message.content
         await message.answer(reply)
     except Exception as e:
-        await message.reply(f"Ошибка обращения к ИИ: {e}")
+        await message.reply(f"Ошибка при обращении к ИИ: {e}")
 
+# Webhook запуск
 async def on_startup(dp):
     await bot.set_webhook(WEBHOOK_URL)
 
 async def on_shutdown(dp):
-    logging.warning('Shutting down..')
+    logging.warning('Отключаюсь...')
     await bot.delete_webhook()
-    logging.warning('Bye!')
+    logging.warning('Пока!')
 
 if __name__ == '__main__':
     start_webhook(
