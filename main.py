@@ -1,14 +1,14 @@
 import logging
 import os
 from aiogram import Bot, Dispatcher, types
-from aiogram.enums import ParseMode
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
+from aiogram.enums import ParseMode
 from aiogram.utils.executor import start_webhook
 import openai
 
 logging.basicConfig(level=logging.INFO)
 
-API_TOKEN = os.getenv("TELEGRAM_TOKEN")  # Правильное имя переменной
+API_TOKEN = os.getenv("API_TOKEN")  # 🔄 заменено с TELEGRAM_TOKEN
 OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 WEBAPP_HOST = "0.0.0.0"
@@ -17,7 +17,7 @@ WEBAPP_PORT = int(os.getenv("PORT", default=8080))
 openai.api_key = OPENAI_KEY
 
 if not API_TOKEN:
-    raise ValueError("TELEGRAM_TOKEN не установлен. Проверь переменные Railway.")
+    raise ValueError("API_TOKEN не установлен. Проверь переменные Railway.")
 
 bot = Bot(token=API_TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(bot)
@@ -49,7 +49,7 @@ async def start_handler(message: types.Message):
     except Exception as e:
         await message.reply(f"Ошибка загрузки изображения: {e}")
 
-# Ответы на кнопки
+# Кнопки
 @dp.message_handler(lambda m: m.text in ["🔍 Что ты умеешь?", "💡 Почему это круто?", "🚀 Хочу себе такого!", "📅 Назначить встречу"])
 async def button_response(message: types.Message):
     if message.text == "🔍 Что ты умеешь?":
@@ -61,7 +61,7 @@ async def button_response(message: types.Message):
     elif message.text == "📅 Назначить встречу":
         await message.answer("Напиши удобное время — я передам создателю. Он добрый, не кусается 🫶")
 
-# ChatGPT режим
+# ChatGPT
 @dp.message_handler(lambda m: m.text not in ["/start"])
 async def smart_response(message: types.Message):
     prompt = f"Ты — ИИ SmartCloser. Твоя задача: отвечать умно, вежливо и с лёгким флиртом, убеждая купить такого же бота. Вопрос: {message.text}"
@@ -75,7 +75,7 @@ async def smart_response(message: types.Message):
     except Exception as e:
         await message.reply(f"Ошибка при обращении к ИИ: {e}")
 
-# Webhook
+# Webhook запуск
 async def on_startup(dp):
     await bot.set_webhook(WEBHOOK_URL)
 
