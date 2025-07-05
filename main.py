@@ -3,71 +3,70 @@ import os
 from aiogram import Bot, Dispatcher, types
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 from aiogram.utils import executor
+from aiogram.enums import ParseMode
 import openai
 
 logging.basicConfig(level=logging.INFO)
 
 API_TOKEN = os.getenv("TELEGRAM_TOKEN")
-OPENAI_KEY = os.getenv("OPENAI_KEY")
+OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 openai.api_key = OPENAI_KEY
 
-bot = Bot(token=API_TOKEN)
+bot = Bot(token=API_TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(bot)
 
-# Меню кнопок
+# Кнопки меню
 buttons = [
     [KeyboardButton("🔍 Что ты умеешь?"), KeyboardButton("💡 Почему это круто?")],
     [KeyboardButton("🚀 Хочу себе такого!"), KeyboardButton("📅 Назначить встречу")],
     [KeyboardButton("💬 Спросить ассистента")]
 ]
-keyboard = ReplyKeyboardMarkup(buttons, resize_keyboard=True)
+keyboard = ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)
 
-# Приветствие
+# Стартовое сообщение
 @dp.message_handler(commands=['start'])
-async def cmd_start(message: types.Message):
-    await bot.send_photo(
-        message.chat.id,
-        photo=open('images/2e90f34652a4071bf764822ee139f09d.jpg', 'rb'),
-        caption=(
-            "Привет! Я — *SmartCloser*, твой виртуальный ассистент‑продавец.\n\n"
-            "🎯 Я не просто бот. Я — презентация, которая умеет:\n"
-            "• рассказывать\n"
-            "• убеждать\n"
-            "• подогревать клиента\n"
-            "• доводить до заявки\n\n"
-            "Жми на кнопки ниже и убедись сам!"
-        ),
-        parse_mode='Markdown',
-        reply_markup=keyboard
-    )
+async def start_handler(message: types.Message):
+    try:
+        with open("images/2e90f34652a4071bf764822ee139f09d.jpg", "rb") as photo:
+            await bot.send_photo(
+                chat_id=message.chat.id,
+                photo=photo,
+                caption=(
+                    "<b>Привет!</b> Я — <i>SmartCloser</i>, твой виртуальный ассистент-продавец.\n\n"
+                    "🎯 Я не просто бот. Я — презентация, которая умеет:\n"
+                    "• рассказывать\n• убеждать\n• подогревать клиента\n• доводить до заявки\n\n"
+                    "Жми кнопки ниже и посмотри, как это работает."
+                ),
+                reply_markup=keyboard
+            )
+    except Exception as e:
+        await message.reply(f"Ошибка загрузки изображения: {e}")
 
-# Обработка кнопок
+# Ответы на кнопки
 @dp.message_handler(lambda m: m.text in ["🔍 Что ты умеешь?", "💡 Почему это круто?", "🚀 Хочу себе такого!", "📅 Назначить встречу"])
-async def handle_buttons(message: types.Message):
-    text = message.text
-    if text == "🔍 Что ты умеешь?":
-        await message.reply("Я могу вести умный, вовлекающий диалог, объяснять преимущества твоего продукта и превращать разговор в заявку.")
-    elif text == "💡 Почему это круто?":
-        await message.reply("Потому что это — самодостаточный продажник. Я показываю, как работает интеллект, и сами собой исчезают сомнения.")
-    elif text == "🚀 Хочу себе такого!":
-        await message.reply("Отлично! Скажи, пожалуйста, в каком часовом поясе ты и когда удобно пообщаться с создателем?")
-    elif text == "📅 Назначить встречу":
-        await message.reply("Напиши, пожалуйста, пару вариантов времени. Я сохраню и передам создателю!")
+async def button_response(message: types.Message):
+    if message.text == "🔍 Что ты умеешь?":
+        await message.answer("Я умею вести умный диалог, обрабатывать возражения и превращать интерес в заявку.")
+    elif message.text == "💡 Почему это круто?":
+        await message.answer("Потому что я — идеальная демонстрация того, что умеет современный Telegram-бот с интеллектом.")
+    elif message.text == "🚀 Хочу себе такого!":
+        await message.answer("Потрясающе! Напиши, чем ты занимаешься — и я помогу подобрать формат.")
+    elif message.text == "📅 Назначить встречу":
+        await message.answer("Укажи удобное время, и я передам создателю. Мы свяжемся лично 💬")
 
-# Взаимодействие с ChatGPT
+# ChatGPT ассистент
 @dp.message_handler(lambda m: m.text not in ["/start"])
-async def ai_assistant(message: types.Message):
-    prompt = (
-        f"Ты виртуальный ИИ‑ассистент SmartCloser.\n"
-        f"Пользователь: «{message.text}»\n"
-        "Ты — вежлив, человечен, лёгкий флирт и обаяние. Отвечай максимально убедительно.\n"
-    )
-    resp = openai.ChatCompletion.create(
-        model="gpt-3.5-turbo",
-        messages=[{"role":"user", "content": prompt}]
-    )
-    answer = resp.choices[0].message.content
-    await message.reply(answer)
+async def smart_response(message: types.Message):
+    prompt = f"Ты — виртуальный ассистент SmartCloser. Отвечай на вопросы клиента, продавай себя как продукт. Стиль: умный, вежливый, игривый.\nВопрос: {message.text}"
+    try:
+        response = openai.ChatCompletion.create(
+            model="gpt-3.5-turbo",
+            messages=[{"role": "user", "content": prompt}]
+        )
+        reply = response.choices[0].message.content
+        await message.answer(reply)
+    except Exception as e:
+        await message.reply(f"Ошибка обращения к ИИ: {e}")
 
 if __name__ == '__main__':
     executor.start_polling(dp, skip_updates=True)
