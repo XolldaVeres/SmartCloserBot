@@ -8,7 +8,7 @@ import openai
 
 logging.basicConfig(level=logging.INFO)
 
-API_TOKEN = os.getenv("API_TOKEN")  # 🔄 заменено с TELEGRAM_TOKEN
+TOKEN = os.getenv("TOKEN")  # 🔁 вернули обратно как было
 OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 WEBAPP_HOST = "0.0.0.0"
@@ -16,10 +16,10 @@ WEBAPP_PORT = int(os.getenv("PORT", default=8080))
 
 openai.api_key = OPENAI_KEY
 
-if not API_TOKEN:
-    raise ValueError("API_TOKEN не установлен. Проверь переменные Railway.")
+if not TOKEN:
+    raise ValueError("TOKEN не установлен. Проверь переменные Railway.")
 
-bot = Bot(token=API_TOKEN, parse_mode=ParseMode.HTML)
+bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(bot)
 
 # Кнопки
@@ -49,7 +49,7 @@ async def start_handler(message: types.Message):
     except Exception as e:
         await message.reply(f"Ошибка загрузки изображения: {e}")
 
-# Кнопки
+# Ответы на кнопки
 @dp.message_handler(lambda m: m.text in ["🔍 Что ты умеешь?", "💡 Почему это круто?", "🚀 Хочу себе такого!", "📅 Назначить встречу"])
 async def button_response(message: types.Message):
     if message.text == "🔍 Что ты умеешь?":
