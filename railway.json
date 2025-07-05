@@ -1,7 +1,7 @@
 {
   "build": {
     "env": {
-      "TOKEN": "${TOKEN}",
+      "TELEGRAM_TOKEN": "${TELEGRAM_TOKEN}",
       "WEBHOOK_URL": "${WEBHOOK_URL}"
     }
   },
