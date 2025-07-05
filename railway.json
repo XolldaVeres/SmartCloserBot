@@ -1,0 +1,9 @@
+{
+  "build": {
+    "env": {
+      "TOKEN": "${TOKEN}",
+      "WEBHOOK_URL": "${WEBHOOK_URL}"
+    }
+  },
+  "start": "python main.py"
+}
