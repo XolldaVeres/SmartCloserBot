@@ -1,58 +1,80 @@
-import os
 import logging
-from aiogram import Bot, Dispatcher, Router, types
-from aiogram.enums import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import FSInputFile
-from aiogram.utils.markdown import hbold
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from aiogram.filters import CommandStart
-from aiohttp import web
-from openai import AsyncOpenAI
+from aiogram import Bot, Dispatcher, types
+from aiogram.utils.executor import start_webhook
+import openai
+import os
 
-TOKEN = os.getenv("TOKEN")
-OPENAI_KEY = os.getenv("OPENAI_API_KEY")
-WEBHOOK_URL = os.getenv("WEBHOOK_URL")
+API_TOKEN = os.getenv("TOKEN")
+WEBHOOK_HOST = os.getenv("WEBHOOK_URL")
+WEBHOOK_PATH = f"/webhook"
+WEBHOOK_URL = f"{WEBHOOK_HOST}{WEBHOOK_PATH}"
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher(storage=MemoryStorage())
-router = Router()
-dp.include_router(router)
-openai = AsyncOpenAI(api_key=OPENAI_KEY)
+WEBAPP_HOST = "0.0.0.0"
+WEBAPP_PORT = int(os.getenv("PORT", 8000))
 
-@router.message(CommandStart())
-async def cmd_start(message: types.Message):
-    photo = FSInputFile("images/presentation.jpg")
-    await message.answer_photo(photo, caption=f"{hbold('Привет! Я SmartCloser 🤖')}\n\nЯ покажу, как может выглядеть бот-продавец будущего — с интеллектом, стилем и голосом.\n\nНажми, чтобы узнать больше, или просто напиши свой вопрос 💬")
+openai.api_key = os.getenv("OPENAI_API_KEY")
 
-@router.message()
-async def chat_with_ai(message: types.Message):
+logging.basicConfig(level=logging.INFO)
+bot = Bot(token=API_TOKEN)
+dp = Dispatcher(bot)
+
+@dp.message_handler(commands=['start', 'help'])
+async def send_welcome(message: types.Message):
+    await message.reply("Привет! Я твой умный ассистент.")
+
+@dp.message_handler()
+async def chat_with_gpt(message: types.Message):
     try:
-        response = await openai.chat.completions.create(
+        response = openai.ChatCompletion.create(
             model="gpt-3.5-turbo",
             messages=[
-                {"role": "system", "content": "Ты презентационный Telegram-бот, который впечатляет клиента и продаёт сам себя."},
-                {"role": "user", "content": message.text},
+                {"role": "system", "content": "Ты вежливый Telegram-бот."},
+                {"role": "user", "content": message.text}
             ]
         )
-        reply_text = response.choices[0].message.content.strip()
-        await message.answer(reply_text)
+        reply = response.choices[0].message.content
+        await message.reply(reply)
     except Exception as e:
-        logging.exception("OpenAI error:")
-        await message.answer("Упс... что-то пошло не так. Попробуй ещё раз чуть позже 🙈")
+        await message.reply("Ошибка 😢")
+        logging.exception(e)
 
-async def on_startup(bot: Bot) -> None:
+async def on_startup(dp):
     await bot.set_webhook(WEBHOOK_URL)
 
-async def on_shutdown(bot: Bot) -> None:
+async def on_shutdown(dp):
     await bot.delete_webhook()
 
-async def main():
-    app = web.Application()
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
-    setup_application(app, dp, on_startup=on_startup, on_shutdown=on_shutdown)
-    return app
+from fastapi import FastAPI
 
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    web.run_app(main(), host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
+app = FastAPI()
+
+@app.on_event("startup")
+async def startup():
+    await on_startup(dp)
+
+@app.on_event("shutdown")
+async def shutdown():
+    await on_shutdown(dp)
+
+from aiogram import executor
+from starlette.middleware.wsgi import WSGIMiddleware
+from fastapi.middleware.cors import CORSMiddleware
+
+# запустить dispatcher через webhook
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+from starlette.responses import PlainTextResponse
+from starlette.requests import Request
+
+@app.post(WEBHOOK_PATH)
+async def telegram_webhook(request: Request):
+    body = await request.body()
+    update = types.Update.de_json(body.decode('utf-8'))
+    await dp.process_update(update)
+    return PlainTextResponse("ok")
