@@ -1,80 +1,45 @@
-import logging
-from aiogram import Bot, Dispatcher, types
-from aiogram.utils.executor import start_webhook
-import openai
 import os
+from aiogram import Bot, Dispatcher, Router, types
+from aiogram.enums import ParseMode
+from aiogram.types import Message
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiohttp import web
+from openai import AsyncOpenAI
 
-API_TOKEN = os.getenv("TOKEN")
-WEBHOOK_HOST = os.getenv("WEBHOOK_URL")
-WEBHOOK_PATH = f"/webhook"
-WEBHOOK_URL = f"{WEBHOOK_HOST}{WEBHOOK_PATH}"
+TOKEN = os.getenv("TOKEN")
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
-WEBAPP_HOST = "0.0.0.0"
-WEBAPP_PORT = int(os.getenv("PORT", 8000))
+openai = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
-openai.api_key = os.getenv("OPENAI_API_KEY")
+router = Router()
 
-logging.basicConfig(level=logging.INFO)
-bot = Bot(token=API_TOKEN)
-dp = Dispatcher(bot)
+@router.message()
+async def echo_handler(message: Message) -> None:
+    await message.answer(f"Ты сказал: {message.text}")
 
-@dp.message_handler(commands=['start', 'help'])
-async def send_welcome(message: types.Message):
-    await message.reply("Привет! Я твой умный ассистент.")
-
-@dp.message_handler()
-async def chat_with_gpt(message: types.Message):
-    try:
-        response = openai.ChatCompletion.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": "Ты вежливый Telegram-бот."},
-                {"role": "user", "content": message.text}
-            ]
-        )
-        reply = response.choices[0].message.content
-        await message.reply(reply)
-    except Exception as e:
-        await message.reply("Ошибка 😢")
-        logging.exception(e)
-
-async def on_startup(dp):
+async def on_startup(bot: Bot) -> None:
     await bot.set_webhook(WEBHOOK_URL)
 
-async def on_shutdown(dp):
+async def on_shutdown(bot: Bot) -> None:
     await bot.delete_webhook()
 
-from fastapi import FastAPI
+def create_app() -> web.Application:
+    bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
+    dp = Dispatcher()
+    dp.include_router(router)
 
-app = FastAPI()
+    app = web.Application()
+    app["bot"] = bot
+    dp.startup.register(on_startup)
+    dp.shutdown.register(on_shutdown)
 
-@app.on_event("startup")
-async def startup():
-    await on_startup(dp)
+    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
+    setup_application(app, dp, bot=bot)
 
-@app.on_event("shutdown")
-async def shutdown():
-    await on_shutdown(dp)
+    return app
 
-from aiogram import executor
-from starlette.middleware.wsgi import WSGIMiddleware
-from fastapi.middleware.cors import CORSMiddleware
+app = create_app()
 
-# запустить dispatcher через webhook
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-from starlette.responses import PlainTextResponse
-from starlette.requests import Request
-
-@app.post(WEBHOOK_PATH)
-async def telegram_webhook(request: Request):
-    body = await request.body()
-    update = types.Update.de_json(body.decode('utf-8'))
-    await dp.process_update(update)
-    return PlainTextResponse("ok")
+if __name__ == "__main__":
+    web.run_app(app, host="0.0.0.0", port=8080)
