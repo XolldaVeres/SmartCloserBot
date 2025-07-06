@@ -15,58 +15,47 @@ dp = Dispatcher()
 router = Router()
 dp.include_router(router)
 
-openai_client = AsyncOpenAI(
-    api_key=OPENAI_KEY,
-    http_client=DefaultAioHttpClient()
-)
+openai = AsyncOpenAI(api_key=OPENAI_KEY, http_client=DefaultAioHttpClient())
 
 @router.message(commands=["start"])
-async def start_handler(message: types.Message):
+async def cmd_start(msg: types.Message):
     photo = FSInputFile("images/presentation.jpg")
-    await message.answer_photo(photo, caption=(
-        "👋 Привет! Я твой будущий продавец.\n\n"
-        "Я сам провожу презентации, продаю, отвечаю на вопросы и умею становиться лучше с каждым днём.\n\n"
-        "🚀 Хочешь увидеть, как я работаю?"
-    ))
+    await msg.answer_photo(photo, caption="👋 Привет! Я — продающий бот. Хочешь увидеть, как я работаю?")
 
 @router.message(content_types=types.ContentType.VOICE)
-async def handle_voice(message: types.Message):
-    voice = message.voice
-    file = await bot.get_file(voice.file_id)
-    file_path = file.file_path
-    voice_data = await bot.download_file(file_path)
+async def voice_in(msg: types.Message):
+    f = await bot.get_file(msg.voice.file_id)
+    data = await bot.download_file(f.file_path)
+    res = await openai.audio.transcriptions.create(model="whisper-1", file=data.read(), filename="voice.ogg")
+    text = res.text
+    await msg.answer(f"🎙 Ты сказал: «<i>{text}</i>»")
+    await text_in(msg, text)
 
-    audio_bytes = voice_data.read()
-    transcription = await openai_client.audio.transcriptions.create(
-        model="whisper-1",
-        file=audio_bytes,
-        filename="voice.ogg"
-    )
-
-    text = transcription.text
-    await message.answer(f"🎧 Ты сказал: <i>{text}</i>")
-    await handle_text(message, text)
-
-async def handle_text(message: types.Message, user_text=None):
-    prompt = user_text if user_text else message.text
-
-    response = await openai_client.chat.completions.create(
+async def text_in(msg: types.Message, text=None):
+    prompt = text or msg.text or ""
+    resp = await openai.chat.completions.create(
         model="gpt-3.5-turbo",
-        messages=[{"role": "user", "content": prompt}]
+        messages=[{"role":"user","content":prompt}]
     )
-    reply = response.choices[0].message.content
-    await message.answer(reply)
+    reply = resp.choices[0].message.content
+    await msg.answer(reply)
+    # TTS
+    speech = await openai.audio.speech.create(model="tts-1", voice="alloy", input=reply)
+    voice_bytes = await speech.read()
+    with open("/tmp/out.mp3", "wb") as f:
+        f.write(voice_bytes)
+    await msg.answer_voice(types.FSInputFile("/tmp/out.mp3"))
 
 @router.message()
-async def fallback(message: types.Message):
-    await handle_text(message)
+async def fallback(msg: types.Message):
+    await text_in(msg)
 
 async def on_startup(app: web.Application):
     await bot.set_webhook(WEBHOOK_URL)
 
 async def on_cleanup(app: web.Application):
     await bot.delete_webhook()
-    await openai_client.aclose()
+    await openai.aclose()
 
 app = web.Application()
 SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
