@@ -10,7 +10,7 @@ from aiogram.filters import CommandStart
 from aiohttp import web
 from openai import AsyncOpenAI
 
-TOKEN = os.getenv("TELEGRAM_TOKEN")
+TOKEN = os.getenv("TOKEN")
 OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
