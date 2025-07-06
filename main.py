@@ -1,78 +1,75 @@
-import logging
 import os
-from aiogram import Bot, Dispatcher, F, types
-from aiogram.enums import ParseMode
-from aiogram.types import FSInputFile
-from aiogram.utils.markdown import hbold
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+import asyncio
 from aiohttp import web
-from openai import AsyncOpenAI
-from dotenv import load_dotenv
+from aiogram import Bot, Dispatcher, types
+from aiogram.types import FSInputFile
+from openai import AsyncOpenAI, DefaultAioHttpClient
 
-load_dotenv()
-
-TOKEN = os.getenv("TOKEN")
+BOT_TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
+bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
-openai = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
-@dp.message(F.text == "/start")
+openai_client = AsyncOpenAI(
+    api_key=OPENAI_KEY,
+    http_client=DefaultAioHttpClient()
+)
+
+@dp.message_handler(commands=["start"])
 async def start_handler(message: types.Message):
-    image_path = "images/presentation.jpg"
-    if not os.path.exists(image_path):
-        await message.answer("⚠️ Картинка презентации не найдена.")
-        return
+    photo = FSInputFile("images/presentation.jpg")
+    await message.answer_photo(photo, caption=(
+        "👋 Привет! Я твой будущий продавец.\n\n"
+        "Я сам провожу презентации, продаю, отвечаю на вопросы и умею становиться лучше с каждым днём.\n\n"
+        "🚀 Хочешь увидеть, как я работаю?"
+    ))
 
-    image = FSInputFile(image_path)
-    caption = (
-        f"<b>Привет! 👋</b>\n\n"
-        f"Позволь показать, как Telegram-бот может стать твоим незаменимым помощником в продажах: 🧠\n"
-        f"{hbold('• Автоматически общается с клиентами 24/7 💬')}\n"
-        f"{hbold('• Мгновенно отвечает на вопросы ⚡')}\n"
-        f"{hbold('• Проводит клиента по воронке 📈')}\n"
-        f"{hbold('• Собирает нужную инфу в реальном времени 📥')}\n\n"
-        f"🍭 И это не просто бот. Это инструмент для роста. Напиши /help, чтобы узнать, на что он ещё способен!\n"
-        f"🎁 А ещё получи <b>скидку 25%</b> за отзыв, приглашение друга или репост! 💌"
-    )
-    await message.answer_photo(image, caption)
+@dp.message_handler(content_types=types.ContentType.VOICE)
+async def handle_voice(message: types.Message):
+    voice = message.voice
+    file = await bot.get_file(voice.file_id)
+    file_path = file.file_path
+    voice_data = await bot.download_file(file_path)
 
-@dp.message(F.text.lower().startswith("допустим") | F.text.lower().startswith("а если"))
-async def sales_usecase(message: types.Message):
-    reply = (
-        f"Я могу помочь вам автоматизировать процессы продаж, предоставить аналитику по вашим клиентам, подсказать эффективные стратегии и многое другое.\n\n"
-        f"Просто расскажи, в какой области вам нужна помощь, и я постараюсь предложить подходящее решение.\n"
-        f"\n💡 <b>Пример:</b> Если ты продаёшь машины:\n"
-        f"1. {hbold('Уведомления о новых заказах')} — бот оповестит о новых заявках.\n"
-        f"2. {hbold('Ответы на частые вопросы')} — быстро закрывает возражения.\n"
-        f"3. {hbold('Форма подбора')} — помогает выбрать авто по параметрам.\n"
-        f"4. {hbold('Рекомендации по кредитам, страховке и тест-драйвам')} — доп. монетизация.\n"
-        f"5. {hbold('Голосовые сообщения или видео')} — подаём как живой человек.\n\n"
-        f"✨ Если клиент заинтересуется — бот сам предлагает платные функции.\n"
-        f"🛠 И да, всё кастомизируем под твой бизнес."
+    audio_bytes = voice_data.read()
+    transcription = await openai_client.audio.transcriptions.create(
+        model="whisper-1",
+        file=audio_bytes,
+        filename="voice.ogg"
     )
+
+    text = transcription.text
+    await message.answer(f"🎧 Ты сказал: _{text}_", parse_mode="Markdown")
+    await handle_text(message, text)
+
+async def handle_text(message: types.Message, user_text=None):
+    prompt = user_text if user_text else message.text
+
+    response = await openai_client.chat.completions.create(
+        model="gpt-3.5-turbo",
+        messages=[{"role": "user", "content": prompt}]
+    )
+    reply = response.choices[0].message.content
     await message.answer(reply)
 
-async def on_startup(bot: Bot) -> None:
+@dp.message_handler()
+async def fallback(message: types.Message):
+    await handle_text(message)
+
+async def on_startup(app: web.Application):
     await bot.set_webhook(WEBHOOK_URL)
 
-async def on_shutdown(bot: Bot) -> None:
+async def on_cleanup(app: web.Application):
     await bot.delete_webhook()
+    await openai_client.aclose()
 
-async def main() -> None:
-    logging.basicConfig(level=logging.INFO)
-    app = web.Application()
-    dp.startup.register(on_startup)
-    dp.shutdown.register(on_shutdown)
-    webhook_request_handler = SimpleRequestHandler(dispatcher=dp, bot=bot)
-    webhook_request_handler.register(app, path="/")
-    setup_application(app, dp, bot=bot)
-    return app
+app = web.Application()
+app.router.add_post("/", dp.webhook_handler())
+
+app.on_startup.append(on_startup)
+app.on_cleanup.append(on_cleanup)
 
 if __name__ == "__main__":
-    import asyncio
-    from aiogram import web
-    
-    web.run_app(main())
+    web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", "8080")))
