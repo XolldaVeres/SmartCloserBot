@@ -1,42 +1,54 @@
-import logging
 import os
-from aiohttp import web
-from aiogram import Bot, Dispatcher, F
-from aiogram.types import Message
+from aiogram import Bot, Dispatcher, types
+from aiogram.types import InputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.dispatcher.webhook import SendMessage
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from openai import AsyncOpenAI
+from fastapi import FastAPI
+import uvicorn
 
-# Logging
-logging.basicConfig(level=logging.INFO)
-
-# Env
 TOKEN = os.getenv("TOKEN")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+bot = Bot(token=TOKEN)
+dp = Dispatcher(storage=MemoryStorage())
+
+# --- Стартовое сообщение с изображением и кнопками ---
+@dp.message(commands=["start"])
+async def cmd_start(message: types.Message):
+    photo = InputFile("images/Profile.jpg")  # путь к вашей картинке
+    caption = (
+        "👋 Привет! Я — твой новый презентационный помощник.\n\n"
+        "✨ Я показываю, как ИИ может продавать, вовлекать и очаровывать.\n"
+        "🎯 Провожу клиента к цели без лишних слов и усилий.\n"
+        "🎁 Умею говорить голосом, работать 24/7, отвечать на вопросы,\n"
+        "и главное — превращаю интерес в покупку.\n\n"
+        "📌 Нажми кнопку и посмотри, как это работает.\n(А если захочешь себе такого — тоже подскажу 😏)"
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Попробовать ➤", callback_data="try_bot")],
+        [InlineKeyboardButton(text="Заказать такого же 💼", callback_data="order_bot")],
+        [InlineKeyboardButton(text="Оставить заявку 📝", callback_data="leave_request")]
+    ])
+    await message.answer_photo(photo=photo, caption=caption, reply_markup=keyboard)
+
+@dp.callback_query()
+async def handle_callback(call: types.CallbackQuery):
+    if call.data == "try_bot":
+        await call.message.answer("🔍 Демонстрация началась! Задай мне вопрос ✨")
+    elif call.data == "order_bot":
+        await call.message.answer("💬 Напиши, и мы обсудим твоего будущего ИИ-помощника!")
+    elif call.data == "leave_request":
+        await call.message.answer("📨 Напиши контакт или вопрос — мы скоро свяжемся.")
+    await call.answer()
+
+# --- Запуск сервера ---
+app = FastAPI()
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-# Clients
-bot = Bot(token=TOKEN)
-dp = Dispatcher()
-openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
-
-# Handlers
-@dp.message(F.text)
-async def handle_message(message: Message):
-    await message.answer("Привет! Я презентационный бот. Задай мне вопрос или нажми кнопку.")
-
-# AIOHTTP App
-async def on_startup(app):
+@app.on_event("startup")
+async def on_startup():
     await bot.set_webhook(WEBHOOK_URL)
 
-async def on_shutdown(app):
-    await bot.delete_webhook()
-
-app = web.Application()
-app.on_startup.append(on_startup)
-app.on_shutdown.append(on_shutdown)
-
-SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
-setup_application(app, dp, bot=bot)
+SimpleRequestHandler(dispatcher=dp, webhook_path="/webhook").register(app, bot)
 
 if __name__ == "__main__":
-    web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
+    uvicorn.run("main:app", host="0.0.0.0", port=8080)
