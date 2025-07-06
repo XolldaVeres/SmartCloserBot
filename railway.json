@@ -6,5 +6,5 @@
       "WEBHOOK_URL": "${WEBHOOK_URL}"
     }
   },
-  "start": "uvicorn main:app --host 0.0.0.0"
+  "start": "python main.py"
 }
