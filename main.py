@@ -1,18 +1,21 @@
-import logging, os
-from aiohttp import web
+import logging
+import os
 from aiogram import Bot, Dispatcher, types
-from aiogram.enums import ParseMode
 from aiogram.types import InputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiogram.client.default import DefaultBotProperties
+from aiogram.filters import Command
+from aiohttp import web
 
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
 
-@dp.message(commands=["start"])
+@dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     photo = InputFile("profile.jpg")
     text = (
@@ -41,16 +44,10 @@ async def handle_callback(call: types.CallbackQuery):
     elif call.data == "leave_request":
         await call.message.answer("📨 Заявка отправлена! Мы скоро свяжемся с тобой.")
 
-async def on_startup():
-    await bot.set_webhook(WEBHOOK_URL + "/webhook")
+app = web.Application()
+SimpleRequestHandler(dispatcher=dp, bot=bot, webhook_path="/webhook").register(app, path="/")
+setup_application(app, dp, bot=bot)
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    app = web.Application()
-    dp.startup.register(on_startup)
-
-    handler = SimpleRequestHandler(dispatcher=dp, bot=bot, webhook_path="/webhook")
-    handler.register(app, path="/webhook")
-
-    setup_application(app, dp, bot=bot)
-    web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
+    web.run_app(app, host="0.0.0.0", port=8080)
