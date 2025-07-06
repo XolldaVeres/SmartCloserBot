@@ -1,47 +1,42 @@
+import logging
 import os
-from aiogram import Bot, Dispatcher, Router, types
-from aiogram.enums import ParseMode
-from aiogram.webhook.aiohttp_server import setup_application, SimpleRequestHandler
 from aiohttp import web
-import openai
+from aiogram import Bot, Dispatcher, F
+from aiogram.types import Message
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from openai import AsyncOpenAI
 
-# ——— настройки ENV ————
-BOT_TOKEN = os.getenv("TOKEN")
+# Logging
+logging.basicConfig(level=logging.INFO)
+
+# Env
+TOKEN = os.getenv("TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-bot = Bot(BOT_TOKEN, parse_mode=ParseMode.HTML)
+# Clients
+bot = Bot(token=TOKEN)
 dp = Dispatcher()
-router = Router()
-dp.include_router(router)
+openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
-openai.api_key = OPENAI_API_KEY
+# Handlers
+@dp.message(F.text)
+async def handle_message(message: Message):
+    await message.answer("Привет! Я презентационный бот. Задай мне вопрос или нажми кнопку.")
 
-@router.message(commands=["start"])
-async def cmd_start(message: types.Message):
-    await message.answer("✨ Бот активен и слушает тебя!")
-
-@router.message()
-async def gpt_reply(message: types.Message):
-    reply = await openai.ChatCompletion.acreate(
-        model="gpt-3.5-turbo",
-        messages=[{"role": "user", "content": message.text}]
-    )
-    await message.answer(reply.choices[0].message.content)
-
-async def on_startup(app: web.Application):
+# AIOHTTP App
+async def on_startup(app):
     await bot.set_webhook(WEBHOOK_URL)
 
-async def on_shutdown(app: web.Application):
+async def on_shutdown(app):
     await bot.delete_webhook()
 
-def main():
-    app = web.Application()
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
-    app.on_startup.append(on_startup)
-    app.on_shutdown.append(on_shutdown)
-    port = int(os.getenv("PORT", 8080))
-    web.run_app(app, host="0.0.0.0", port=port)
+app = web.Application()
+app.on_startup.append(on_startup)
+app.on_shutdown.append(on_shutdown)
+
+SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
+setup_application(app, dp, bot=bot)
 
 if __name__ == "__main__":
-    main()
+    web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
