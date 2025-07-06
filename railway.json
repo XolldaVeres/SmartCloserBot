@@ -1,9 +1,10 @@
 {
   "build": {
     "env": {
-      "TELEGRAM_TOKEN": "${TELEGRAM_TOKEN}",
+      "TOKEN": "${TOKEN}",
+      "OPENAI_API_KEY": "${OPENAI_API_KEY}",
       "WEBHOOK_URL": "${WEBHOOK_URL}"
     }
   },
-  "start": "uvicorn main:app --host 0.0.0.0 --port 8080"
+  "start": "uvicorn main:app --host 0.0.0.0"
 }
