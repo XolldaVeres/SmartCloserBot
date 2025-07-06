@@ -1,45 +1,59 @@
 import os
-from aiogram import Bot, Dispatcher, Router, types
-from aiogram.enums import ParseMode
-from aiogram.types import Message
+from aiogram import Bot, Dispatcher, types
+from aiogram.dispatcher.webhook import TelegramUpdate
+from aiogram.dispatcher.router import Router
+from aiogram.types import BotCommand
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from aiohttp import web
-from openai import AsyncOpenAI
+import openai
+import aiohttp.web
 
-TOKEN = os.getenv("TOKEN")
-WEBHOOK_URL = os.getenv("WEBHOOK_URL")
+# ——— читаем из ENV ————————————————
+BOT_TOKEN = os.getenv("TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")  # полный URL: https://<твое>.up.railway.app
 
-openai = AsyncOpenAI(api_key=OPENAI_API_KEY)
+if not BOT_TOKEN or not OPENAI_API_KEY or not WEBHOOK_URL:
+    raise RuntimeError("❌ Токены или адрес web‑hook не заданы в ENV")
 
+# ——— инициализация ————————————————
+bot = Bot(token=BOT_TOKEN)
+dp = Dispatcher()
 router = Router()
+openai.api_key = OPENAI_API_KEY
+
+# ——— команды ——————————————————————
+@router.message(commands=["start"])
+async def start_handler(message: types.Message):
+    await message.answer("Привет! Я бот помощник с OpenAI и webhook 🎉")
 
 @router.message()
-async def echo_handler(message: Message) -> None:
-    await message.answer(f"Ты сказал: {message.text}")
+async def echo_all(message: types.Message):
+    # пример обращения к OpenAI
+    resp = await openai.ChatCompletion.create(
+        model="gpt-3.5-turbo",
+        messages=[{"role": "user", "content": message.text}]
+    )
+    await message.answer(resp.choices[0].message.content)
 
-async def on_startup(bot: Bot) -> None:
+dp.include_router(router)
+
+# ——— настройки webhook ——————————————
+async def on_startup(app: aiohttp.web.Application):
     await bot.set_webhook(WEBHOOK_URL)
+    await bot.set_my_commands([BotCommand(command="start", description="Запустить бота")])
 
-async def on_shutdown(bot: Bot) -> None:
+async def on_shutdown(app: aiohttp.web.Application):
     await bot.delete_webhook()
+    await bot.session.close()
 
-def create_app() -> web.Application:
-    bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-    dp = Dispatcher()
-    dp.include_router(router)
-
-    app = web.Application()
-    app["bot"] = bot
-    dp.startup.register(on_startup)
-    dp.shutdown.register(on_shutdown)
-
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
-    setup_application(app, dp, bot=bot)
-
-    return app
-
-app = create_app()
+# ——— запускаем aiohttp ——————————————
+def main():
+    app = aiohttp.web.Application()
+    setup_application(app, dp, SimpleRequestHandler())
+    app.on_startup.append(on_startup)
+    app.on_shutdown.append(on_shutdown)
+    port = int(os.getenv("PORT", "8080"))
+    aiohttp.web.run_app(app, host="0.0.0.0", port=port)
 
 if __name__ == "__main__":
-    web.run_app(app, host="0.0.0.0", port=8080)
+    main()
