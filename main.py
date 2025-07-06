@@ -1,23 +1,26 @@
 import os
-import asyncio
 from aiohttp import web
-from aiogram import Bot, Dispatcher, types
+from aiogram import Bot, Dispatcher, Router, types
+from aiogram.enums import ParseMode
 from aiogram.types import FSInputFile
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from openai import AsyncOpenAI, DefaultAioHttpClient
 
 BOT_TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 
-bot = Bot(token=BOT_TOKEN)
+bot = Bot(token=BOT_TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
+router = Router()
+dp.include_router(router)
 
 openai_client = AsyncOpenAI(
     api_key=OPENAI_KEY,
     http_client=DefaultAioHttpClient()
 )
 
-@dp.message_handler(commands=["start"])
+@router.message(commands=["start"])
 async def start_handler(message: types.Message):
     photo = FSInputFile("images/presentation.jpg")
     await message.answer_photo(photo, caption=(
@@ -26,7 +29,7 @@ async def start_handler(message: types.Message):
         "🚀 Хочешь увидеть, как я работаю?"
     ))
 
-@dp.message_handler(content_types=types.ContentType.VOICE)
+@router.message(content_types=types.ContentType.VOICE)
 async def handle_voice(message: types.Message):
     voice = message.voice
     file = await bot.get_file(voice.file_id)
@@ -41,7 +44,7 @@ async def handle_voice(message: types.Message):
     )
 
     text = transcription.text
-    await message.answer(f"🎧 Ты сказал: _{text}_", parse_mode="Markdown")
+    await message.answer(f"🎧 Ты сказал: <i>{text}</i>")
     await handle_text(message, text)
 
 async def handle_text(message: types.Message, user_text=None):
@@ -54,7 +57,7 @@ async def handle_text(message: types.Message, user_text=None):
     reply = response.choices[0].message.content
     await message.answer(reply)
 
-@dp.message_handler()
+@router.message()
 async def fallback(message: types.Message):
     await handle_text(message)
 
@@ -66,7 +69,8 @@ async def on_cleanup(app: web.Application):
     await openai_client.aclose()
 
 app = web.Application()
-app.router.add_post("/", dp.webhook_handler())
+SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
+setup_application(app, dp, bot=bot)
 
 app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
