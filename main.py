@@ -1,90 +1,50 @@
+import logging
 import os
 from aiohttp import web
-from aiogram import Bot, Dispatcher, Router, types
+from aiogram import Bot, Dispatcher, Router
+from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.types import FSInputFile
+from aiogram.filters import CommandStart
+from aiogram.types import Message
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-import openai
 
-BOT_TOKEN = os.getenv("TOKEN")
+# Настройка логов
+logging.basicConfig(level=logging.INFO)
+
+# Переменные из Railway
+BOT_TOKEN = os.getenv("TOKEN") or os.getenv("TELEGRAM_TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
-OPENAI_KEY = os.getenv("OPENAI_API_KEY")
+WEBHOOK_PATH = "/webhook"
+WEBHOOK_HOST = "0.0.0.0"
+WEBHOOK_PORT = int(os.getenv("PORT", 8080))  # Railway сам подставляет порт
 
-bot = Bot(token=BOT_TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher()
+# Мейн-рут для команд
 router = Router()
-dp.include_router(router)
 
-openai.api_key = OPENAI_KEY
-
-premium_users = set()
-
-@router.message(commands=["start"])
-async def cmd_start(msg: types.Message):
-    photo = FSInputFile("images/presentation.jpg")
-    await msg.answer_photo(photo, caption=(
-        "<b>👋 Привет!</b>\n"
-        "Я — продающий бот-презентация. Рассказываю, убеждаю, продаю.\n\n"
-        "💡 Я понимаю текст и голос.\n"
-        "🎤 Хочешь, чтобы я отвечал голосом? Напиши /premium\n"
-    ))
-
-@router.message(commands=["premium"])
-async def enable_premium(msg: types.Message):
-    premium_users.add(msg.from_user.id)
-    await msg.answer("🔓 <b>Премиум включён!</b> Теперь я буду отвечать голосом.")
-
-@router.message(commands=["premium_off"])
-async def disable_premium(msg: types.Message):
-    premium_users.discard(msg.from_user.id)
-    await msg.answer("🔕 Премиум отключён. Отвечаю только текстом.")
-
-@router.message(content_types=types.ContentType.VOICE)
-async def voice_in(msg: types.Message):
-    f = await bot.get_file(msg.voice.file_id)
-    data = await bot.download_file(f.file_path)
-    res = await openai.Audio.atranscribe("whisper-1", data)
-    text = res["text"]
-    await msg.answer(f"🎙 Ты сказал: <i>{text}</i>")
-    await text_in(msg, text)
-
-async def text_in(msg: types.Message, text=None):
-    prompt = text or msg.text or ""
-    resp = await openai.ChatCompletion.acreate(
-        model="gpt-3.5-turbo",
-        messages=[{"role":"user","content":prompt}]
-    )
-    reply = resp.choices[0].message.content
-    await msg.answer(reply)
-
-    if msg.from_user.id in premium_users:
-        speech = await openai.Audio.aspeech(
-            model="tts-1",
-            voice="alloy",
-            input=reply
-        )
-        with open("/tmp/out.mp3", "wb") as f:
-            f.write(speech.read())
-        await msg.answer_voice(types.FSInputFile("/tmp/out.mp3"))
-    else:
-        await msg.answer("🔒 Хочешь голос? Напиши /premium")
+@router.message(CommandStart())
+async def cmd_start(message: Message):
+    await message.answer("👋 Привет! Я — SmartCloserBot: твой виртуальный ассистент–продавец. Чем могу помочь?")
 
 @router.message()
-async def fallback(msg: types.Message):
-    await text_in(msg)
+async def echo(message: Message):
+    await message.answer(f"Ты сказал: {message.text}\nА я могу показать тебе мои возможности!")
 
-async def on_startup(app: web.Application):
-    await bot.set_webhook(WEBHOOK_URL)
+async def on_startup(bot: Bot):
+    await bot.set_webhook(f"{WEBHOOK_URL}{WEBHOOK_PATH}")
 
-async def on_cleanup(app: web.Application):
-    await bot.delete_webhook()
+# Основная логика
+def main():
+    bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher()
+    dp.include_router(router)
+    dp.startup.register(on_startup)
 
-app = web.Application()
-SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
-setup_application(app, dp, bot=bot)
+    app = web.Application()
+    handler = SimpleRequestHandler(dispatcher=dp, bot=bot, handle_in_background=True)
+    handler.register(app, path=WEBHOOK_PATH)
+    setup_application(app, dp, bot=bot)
 
-app.on_startup.append(on_startup)
-app.on_cleanup.append(on_cleanup)
+    web.run_app(app, host=WEBHOOK_HOST, port=WEBHOOK_PORT)
 
 if __name__ == "__main__":
-    web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", "8080")))
+    main()
