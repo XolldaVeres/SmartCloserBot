@@ -4,7 +4,7 @@ from aiogram import Bot, Dispatcher, Router, types
 from aiogram.enums import ParseMode
 from aiogram.types import FSInputFile
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from openai import AsyncOpenAI, DefaultAioHttpClient
+from openai import AsyncOpenAI
 
 BOT_TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
@@ -15,9 +15,9 @@ dp = Dispatcher()
 router = Router()
 dp.include_router(router)
 
-openai = AsyncOpenAI(api_key=OPENAI_KEY, http_client=DefaultAioHttpClient())
+openai = AsyncOpenAI(api_key=OPENAI_KEY)
 
-# Хранилище премиум-статуса (просто словарь в памяти)
+# Хранилище премиум-статуса
 premium_users = set()
 
 @router.message(commands=["start"])
@@ -58,7 +58,6 @@ async def text_in(msg: types.Message, text=None):
     reply = resp.choices[0].message.content
     await msg.answer(reply)
 
-    # Если пользователь в премиуме — отправляем TTS
     if msg.from_user.id in premium_users:
         speech = await openai.audio.speech.create(model="tts-1", voice="alloy", input=reply)
         voice_bytes = await speech.read()
