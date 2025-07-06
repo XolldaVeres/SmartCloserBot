@@ -9,12 +9,15 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.filters import Command
 from aiohttp import web
 
+# Переменные среды
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
+# Инициализация бота и диспетчера
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
 
+# Хендлер старта
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     photo = InputFile("profile.jpg")
@@ -35,6 +38,7 @@ async def cmd_start(message: types.Message):
     )
     await message.answer_photo(photo=photo, caption=text, reply_markup=keyboard)
 
+# Обработка колбэков
 @dp.callback_query()
 async def handle_callback(call: types.CallbackQuery):
     if call.data == "try_bot":
@@ -44,10 +48,12 @@ async def handle_callback(call: types.CallbackQuery):
     elif call.data == "leave_request":
         await call.message.answer("📨 Заявка отправлена! Мы скоро свяжемся с тобой.")
 
+# AIOHTTP сервер и вебхук
 app = web.Application()
 SimpleRequestHandler(dispatcher=dp, bot=bot, webhook_path="/webhook").register(app, path="/")
 setup_application(app, dp, bot=bot)
 
+# Запуск
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     web.run_app(app, host="0.0.0.0", port=8080)
