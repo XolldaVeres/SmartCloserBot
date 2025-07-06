@@ -17,10 +17,28 @@ dp.include_router(router)
 
 openai = AsyncOpenAI(api_key=OPENAI_KEY, http_client=DefaultAioHttpClient())
 
+# Хранилище премиум-статуса (просто словарь в памяти)
+premium_users = set()
+
 @router.message(commands=["start"])
 async def cmd_start(msg: types.Message):
     photo = FSInputFile("images/presentation.jpg")
-    await msg.answer_photo(photo, caption="👋 Привет! Я — продающий бот. Хочешь увидеть, как я работаю?")
+    await msg.answer_photo(photo, caption=(
+        "<b>👋 Привет!</b>\n"
+        "Я — продающий бот-презентация. Рассказываю, убеждаю, продаю.\n\n"
+        "💡 Я понимаю текст и голос.\n"
+        "🎤 Хочешь, чтобы я отвечал голосом? Напиши /premium\n"
+    ))
+
+@router.message(commands=["premium"])
+async def enable_premium(msg: types.Message):
+    premium_users.add(msg.from_user.id)
+    await msg.answer("🔓 <b>Премиум включён!</b> Теперь я буду отвечать голосом.")
+
+@router.message(commands=["premium_off"])
+async def disable_premium(msg: types.Message):
+    premium_users.discard(msg.from_user.id)
+    await msg.answer("🔕 Премиум отключён. Отвечаю только текстом.")
 
 @router.message(content_types=types.ContentType.VOICE)
 async def voice_in(msg: types.Message):
@@ -28,7 +46,7 @@ async def voice_in(msg: types.Message):
     data = await bot.download_file(f.file_path)
     res = await openai.audio.transcriptions.create(model="whisper-1", file=data.read(), filename="voice.ogg")
     text = res.text
-    await msg.answer(f"🎙 Ты сказал: «<i>{text}</i>»")
+    await msg.answer(f"🎙 Ты сказал: <i>{text}</i>")
     await text_in(msg, text)
 
 async def text_in(msg: types.Message, text=None):
@@ -39,12 +57,16 @@ async def text_in(msg: types.Message, text=None):
     )
     reply = resp.choices[0].message.content
     await msg.answer(reply)
-    # TTS
-    speech = await openai.audio.speech.create(model="tts-1", voice="alloy", input=reply)
-    voice_bytes = await speech.read()
-    with open("/tmp/out.mp3", "wb") as f:
-        f.write(voice_bytes)
-    await msg.answer_voice(types.FSInputFile("/tmp/out.mp3"))
+
+    # Если пользователь в премиуме — отправляем TTS
+    if msg.from_user.id in premium_users:
+        speech = await openai.audio.speech.create(model="tts-1", voice="alloy", input=reply)
+        voice_bytes = await speech.read()
+        with open("/tmp/out.mp3", "wb") as f:
+            f.write(voice_bytes)
+        await msg.answer_voice(types.FSInputFile("/tmp/out.mp3"))
+    else:
+        await msg.answer("🔒 Хочешь голос? Напиши /premium")
 
 @router.message()
 async def fallback(msg: types.Message):
