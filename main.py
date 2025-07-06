@@ -4,7 +4,7 @@ from aiogram import Bot, Dispatcher, Router, types
 from aiogram.enums import ParseMode
 from aiogram.types import FSInputFile
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from openai import AsyncOpenAI
+import openai
 
 BOT_TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
@@ -15,9 +15,8 @@ dp = Dispatcher()
 router = Router()
 dp.include_router(router)
 
-openai = AsyncOpenAI(api_key=OPENAI_KEY)
+openai.api_key = OPENAI_KEY
 
-# Хранилище премиум-статуса
 premium_users = set()
 
 @router.message(commands=["start"])
@@ -44,14 +43,14 @@ async def disable_premium(msg: types.Message):
 async def voice_in(msg: types.Message):
     f = await bot.get_file(msg.voice.file_id)
     data = await bot.download_file(f.file_path)
-    res = await openai.audio.transcriptions.create(model="whisper-1", file=data.read(), filename="voice.ogg")
-    text = res.text
+    res = await openai.Audio.atranscribe("whisper-1", data)
+    text = res["text"]
     await msg.answer(f"🎙 Ты сказал: <i>{text}</i>")
     await text_in(msg, text)
 
 async def text_in(msg: types.Message, text=None):
     prompt = text or msg.text or ""
-    resp = await openai.chat.completions.create(
+    resp = await openai.ChatCompletion.acreate(
         model="gpt-3.5-turbo",
         messages=[{"role":"user","content":prompt}]
     )
@@ -59,10 +58,13 @@ async def text_in(msg: types.Message, text=None):
     await msg.answer(reply)
 
     if msg.from_user.id in premium_users:
-        speech = await openai.audio.speech.create(model="tts-1", voice="alloy", input=reply)
-        voice_bytes = await speech.read()
+        speech = await openai.Audio.aspeech(
+            model="tts-1",
+            voice="alloy",
+            input=reply
+        )
         with open("/tmp/out.mp3", "wb") as f:
-            f.write(voice_bytes)
+            f.write(speech.read())
         await msg.answer_voice(types.FSInputFile("/tmp/out.mp3"))
     else:
         await msg.answer("🔒 Хочешь голос? Напиши /premium")
@@ -76,7 +78,6 @@ async def on_startup(app: web.Application):
 
 async def on_cleanup(app: web.Application):
     await bot.delete_webhook()
-    await openai.aclose()
 
 app = web.Application()
 SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
