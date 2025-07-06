@@ -1,83 +1,78 @@
 import logging
 import os
-from aiogram import Bot, Dispatcher, types, F
+from aiogram import Bot, Dispatcher, F, types
 from aiogram.enums import ParseMode
 from aiogram.types import FSInputFile
 from aiogram.utils.markdown import hbold
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
-from openai import OpenAI
+from openai import AsyncOpenAI
+from dotenv import load_dotenv
 
-# Load environment variables
+load_dotenv()
+
 TOKEN = os.getenv("TOKEN")
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
-logging.basicConfig(level=logging.INFO)
+openai = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
-# Start command handler
 @dp.message(F.text == "/start")
 async def start_handler(message: types.Message):
     image_path = "images/presentation.jpg"
-    try:
-        image = FSInputFile(image_path)
-        caption = (
-            "<b>Привет! 👋</b>\n\n"
-            "Позволь показать, как Telegram-бот может стать твоим незаменимым помощником в продажах:\n\n"
-            "✨ <b>Автоматически общается с клиентами 24/7</b>\n"
-            "⚡ Мгновенно отвечает на вопросы\n"
-            "🚀 Проводит клиента по воронке\n"
-            "📖 Закрывает сделки — пока ты отдыхаешь\n\n"
-            "🌟 Это не просто бот. Это инструмент для роста.\n"
-            "Напиши /help, чтобы узнать, на что он ещё способен!"
-        )
-        await message.answer_photo(photo=image, caption=caption)
-    except Exception as e:
-        logging.error(f"Image not found or error: {e}")
+    if not os.path.exists(image_path):
         await message.answer("⚠️ Картинка презентации не найдена.")
+        return
 
-# Help command handler
-@dp.message(F.text == "/help")
-async def help_handler(message: types.Message):
-    text = (
-        "💡 <b>Что умеет бот:</b>\n\n"
-        "1️⃣ Отвечает клиентам мгновенно\n"
-        "2️⃣ Экономит твоё время и деньги\n"
-        "3️⃣ Продаёт даже когда ты спишь\n"
-        "4️⃣ Увлекает, вовлекает и дожимает\n"
-        "5️⃣ Можно встроить голос и ИИ\n\n"
-        "🎁 <b>АКЦИЯ:</b> Хочешь сэкономить 30%?\n"
-        "Расскажи о боте друзьям или оставь отзыв — и получи скидку на следующего!"
+    image = FSInputFile(image_path)
+    caption = (
+        f"<b>Привет! 👋</b>\n\n"
+        f"Позволь показать, как Telegram-бот может стать твоим незаменимым помощником в продажах: 🧠\n"
+        f"{hbold('• Автоматически общается с клиентами 24/7 💬')}\n"
+        f"{hbold('• Мгновенно отвечает на вопросы ⚡')}\n"
+        f"{hbold('• Проводит клиента по воронке 📈')}\n"
+        f"{hbold('• Собирает нужную инфу в реальном времени 📥')}\n\n"
+        f"🍭 И это не просто бот. Это инструмент для роста. Напиши /help, чтобы узнать, на что он ещё способен!\n"
+        f"🎁 А ещё получи <b>скидку 25%</b> за отзыв, приглашение друга или репост! 💌"
     )
-    await message.answer(text)
+    await message.answer_photo(image, caption)
 
-# Custom message handler with OpenAI
-@dp.message()
-async def handle_message(message: types.Message):
-    prompt = message.text
-    client = OpenAI(api_key=OPENAI_API_KEY)
-    try:
-        response = client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": "Ты умный Telegram-бот для продаж. Отвечай кратко, живо, по делу и с энтузиазмом."},
-                {"role": "user", "content": prompt},
-            ]
-        )
-        reply = response.choices[0].message.content
-        await message.answer(reply)
-    except Exception as e:
-        logging.error(f"OpenAI error: {e}")
-        await message.answer("⚠️ Что-то пошло не так. Попробуй позже.")
+@dp.message(F.text.lower().startswith("допустим") | F.text.lower().startswith("а если"))
+async def sales_usecase(message: types.Message):
+    reply = (
+        f"Я могу помочь вам автоматизировать процессы продаж, предоставить аналитику по вашим клиентам, подсказать эффективные стратегии и многое другое.\n\n"
+        f"Просто расскажи, в какой области вам нужна помощь, и я постараюсь предложить подходящее решение.\n"
+        f"\n💡 <b>Пример:</b> Если ты продаёшь машины:\n"
+        f"1. {hbold('Уведомления о новых заказах')} — бот оповестит о новых заявках.\n"
+        f"2. {hbold('Ответы на частые вопросы')} — быстро закрывает возражения.\n"
+        f"3. {hbold('Форма подбора')} — помогает выбрать авто по параметрам.\n"
+        f"4. {hbold('Рекомендации по кредитам, страховке и тест-драйвам')} — доп. монетизация.\n"
+        f"5. {hbold('Голосовые сообщения или видео')} — подаём как живой человек.\n\n"
+        f"✨ Если клиент заинтересуется — бот сам предлагает платные функции.\n"
+        f"🛠 И да, всё кастомизируем под твой бизнес."
+    )
+    await message.answer(reply)
 
-# Launch webhook
-async def on_startup(app):
-    await bot.set_webhook(os.getenv("WEBHOOK_URL"))
+async def on_startup(bot: Bot) -> None:
+    await bot.set_webhook(WEBHOOK_URL)
 
-app = web.Application()
-app.on_startup.append(on_startup)
-SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
-setup_application(app, dp, bot=bot)
+async def on_shutdown(bot: Bot) -> None:
+    await bot.delete_webhook()
 
-if __name__ == '__main__':
-    web.run_app(app, host="0.0.0.0", port=8080)
+async def main() -> None:
+    logging.basicConfig(level=logging.INFO)
+    app = web.Application()
+    dp.startup.register(on_startup)
+    dp.shutdown.register(on_shutdown)
+    webhook_request_handler = SimpleRequestHandler(dispatcher=dp, bot=bot)
+    webhook_request_handler.register(app, path="/")
+    setup_application(app, dp, bot=bot)
+    return app
+
+if __name__ == "__main__":
+    import asyncio
+    from aiogram import web
+    
+    web.run_app(main())
