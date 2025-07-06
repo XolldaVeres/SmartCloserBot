@@ -1,7 +1,9 @@
 import os
+import openai
 from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
-from aiogram.types import Message, InputFile
+from aiogram.types import FSInputFile
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.filters import Command
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
@@ -11,37 +13,55 @@ load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher()
+dp = Dispatcher(storage=MemoryStorage())
+
+openai.api_key = OPENAI_API_KEY
 
 @dp.message(Command("start"))
-async def start_handler(message: Message):
+async def start_handler(message: types.Message):
     image_path = os.path.join(os.path.dirname(__file__), "images", "presentation.jpg")
 
     if not os.path.exists(image_path):
-        await message.answer("❌ Картинка не найдена. Попробуй позже.")
+        await message.answer("Картинка презентации не найдена.")
         return
 
-    image = InputFile(image_path)
-    await message.answer_photo(image, caption="""
-<b>🤖 Добро пожаловать!</b>
+    image = FSInputFile(image_path)
+    caption = (
+        "<b>Привет! 👋</b>\n\n"
+        "Позволь показать, как Telegram-бот может стать твоим незаменимым помощником в продажах:\n"
+        "• Автоматически общается с клиентами 24/7 💬\n"
+        "• Мгновенно отвечает на вопросы ⚡\n"
+        "• Проводит клиента по воронке 🛍️\n"
+        "• Экономит твои ресурсы и время ⏳\n\n"
+        "🧠 Это не просто бот. Это инструмент для роста. Напиши /help, чтобы узнать, на что он ещё способен!"
+    )
+    await message.answer_photo(image, caption=caption)
 
-Этот бот — ваш будущий менеджер по продажам:
-• Отвечает мгновенно
-• Продаёт 24/7
-• Никогда не устает
+@dp.message(Command("help"))
+async def help_handler(message: types.Message):
+    await message.answer("Этот бот демонстрирует, как можно автоматизировать продажи. Хочешь такого себе? Напиши — расскажу, как сделать :)")
 
-💬 Напишите что-нибудь, и увидите его в деле!
-""")
+@dp.message()
+async def ai_chat(message: types.Message):
+    user_input = message.text
 
-async def on_startup(app):
-    await bot.set_webhook(WEBHOOK_URL)
+    response = openai.ChatCompletion.create(
+        model="gpt-3.5-turbo",
+        messages=[
+            {"role": "system", "content": "Ты умный Telegram-бот, помогающий в продажах."},
+            {"role": "user", "content": user_input}
+        ]
+    )
+
+    answer = response.choices[0].message.content
+    await message.answer(answer)
 
 app = web.Application()
-app.on_startup.append(on_startup)
 SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
 setup_application(app, dp, bot=bot)
 
 if __name__ == "__main__":
-    web.run_app(app, port=8080)
+    web.run_app(app, port=int(os.getenv("PORT", 8080)))
