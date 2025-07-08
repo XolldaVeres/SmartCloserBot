@@ -43,7 +43,7 @@ async def main():
     dp.include_router(router)
     dp.startup.register(on_startup)
     app = web.Application()
-    await setup_application(app, dp, bot=bot)
+    setup_application(app, dp, bot=bot)  # ВАЖНО: без await
     return app
 
 if __name__ == "__main__":
