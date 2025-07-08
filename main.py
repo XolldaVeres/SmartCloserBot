@@ -1,28 +1,39 @@
 import os
-from aiohttp import web
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
-from aiogram.types import Message
-from aiogram.webhook.aiohttp_server import setup_application
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiohttp import web
+from dotenv import load_dotenv
+
+load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher()
+bot = Bot(token=TOKEN, default=types.DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher(storage=MemoryStorage())
 
-@dp.message(F.text == "/start")
-async def start_handler(message: Message):
-    await message.answer("👋 Привет! Бот работает. Всё подключено.")
+# Простой хендлер на /start
+@dp.message()
+async def start_handler(message: types.Message):
+    if message.text == "/start":
+        await message.answer("✅ Бот работает по webhook. Всё отлично.")
 
-async def on_startup(app: web.Application):
-    await bot.set_webhook(WEBHOOK_URL)
+# Webhook-роутер
+async def on_startup(bot: Bot):
+    await bot.set_webhook(f"{WEBHOOK_URL}/webhook")
 
-def create_app():
+async def on_shutdown(bot: Bot):
+    await bot.delete_webhook()
+
+def main():
     app = web.Application()
-    app.on_startup.append(on_startup)
-    setup_application(app, dp, bot=bot)
-    return app
+    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/webhook")
+    setup_application(app, dp, bot=bot,
+                      on_startup=on_startup,
+                      on_shutdown=on_shutdown)
+    web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
 
 if __name__ == "__main__":
-    web.run_app(create_app(), host="0.0.0.0", port=8080)
+    main()
