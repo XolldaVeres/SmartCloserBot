@@ -23,12 +23,13 @@ async def start_handler(message: Message):
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
-async def main():
+def main():
     dp.include_router(router)
     dp.startup.register(on_startup)
+
     app = web.Application()
-    await setup_application(app, dp, bot=bot)
-    return app
+    setup_application(app, dp, bot=bot)  # без await!
+    web.run_app(app, host="0.0.0.0", port=8080)
 
 if __name__ == "__main__":
-    web.run_app(main(), host="0.0.0.0", port=8080)
+    main()
