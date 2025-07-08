@@ -24,7 +24,6 @@ app = FastAPI()
 async def cmd_start(message: types.Message):
     photo = FSInputFile("images/presentation.jpg")
     await message.answer_photo(photo)
-
     await message.answer(
         "<b>🚀 Telegram-Бот, который продаёт за вас 24/7</b>\n\n"
         "🧠 Отвечает на вопросы клиентов\n"
@@ -38,12 +37,15 @@ async def cmd_start(message: types.Message):
 
 @app.post("/webhook")
 async def telegram_webhook(req: Request):
-    data = await req.json()
-    update = Update.model_validate(data)
-    await dp.feed_update(bot, update)
+    try:
+        data = await req.json()
+        update = Update.model_validate(data)
+        await dp.feed_update(bot, update)
+    except Exception as e:
+        print("Webhook error:", e)
     return {"ok": True}
 
 
 @app.on_event("startup")
-async def on_startup():
-    await bot.set_webhook(WEBHOOK_URL)
+async def startup():
+    await bot.set_webhook(f"{WEBHOOK_URL}/webhook")
