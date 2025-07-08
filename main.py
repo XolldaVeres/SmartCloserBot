@@ -4,6 +4,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import Message
 from aiogram.filters import CommandStart
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiogram.client.default import DefaultBotProperties
 from aiohttp import web
 from dotenv import load_dotenv
 
@@ -12,7 +13,10 @@ load_dotenv()
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_PATH = "/webhook"
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
+bot = Bot(
+    token=TOKEN,
+    default=DefaultBotProperties(parse_mode=ParseMode.HTML)
+)
 dp = Dispatcher()
 
 @dp.message(CommandStart())
@@ -55,4 +59,4 @@ SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path=WEBHOOK_PATH)
 setup_application(app, dp, bot=bot)
 
 if __name__ == "__main__":
-    web.run_app(app, host="0.0.0.0", port=8080)
+    web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
