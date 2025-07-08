@@ -6,7 +6,8 @@ from aiogram.filters import CommandStart
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 
-TOKEN = os.getenv("TG_TOKEN")  # 👈 твоё название переменной
+# Поддержка обеих переменных, автоматически
+TOKEN = os.getenv("TG_TOKEN") or os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
@@ -15,7 +16,7 @@ router = dp
 
 @router.message(CommandStart())
 async def cmd_start(message: types.Message):
-    await message.answer("👋 Привет! Это рабочий бот-презентация.\n\nГотов к расширению!")
+    await message.answer("👋 Привет! Это стабильный бот-презентация. Готов к расширению!")
 
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
