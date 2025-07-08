@@ -1,10 +1,9 @@
+import os
+from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import Message
 from aiogram.webhook.aiohttp_server import setup_application
-from aiohttp import web
-import asyncio
-import os
 
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
@@ -13,11 +12,10 @@ bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
 
 @dp.message(F.text == "/start")
-async def cmd_start(message: Message):
-    user_name = message.from_user.first_name or "друг"
-    await message.answer(f"👋 Привет, <b>{user_name}</b>! Добро пожаловать!")
+async def start_handler(message: Message):
+    await message.answer("👋 Привет! Бот работает. Всё подключено.")
 
-async def on_startup(app):
+async def on_startup(app: web.Application):
     await bot.set_webhook(WEBHOOK_URL)
 
 def create_app():
@@ -27,5 +25,4 @@ def create_app():
     return app
 
 if __name__ == "__main__":
-    app = create_app()
-    web.run_app(app, host="0.0.0.0", port=8080)
+    web.run_app(create_app(), host="0.0.0.0", port=8080)
