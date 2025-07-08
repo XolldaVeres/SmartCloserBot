@@ -5,6 +5,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import FSInputFile
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.filters import Command
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 from dotenv import load_dotenv
@@ -22,23 +23,59 @@ openai.api_key = OPENAI_API_KEY
 
 @dp.message(Command("start"))
 async def start_handler(message: types.Message):
+    user_name = message.from_user.first_name or "друг"
     image_path = os.path.join(os.path.dirname(__file__), "images", "presentation.jpg")
 
     if not os.path.exists(image_path):
-        await message.answer("Картинка презентации не найдена.")
+        await message.answer("📷 Картинка презентации не найдена.")
         return
 
     image = FSInputFile(image_path)
+
     caption = (
-        "<b>Привет! 👋</b>\n\n"
-        "Позволь показать, как Telegram-бот может стать твоим незаменимым помощником в продажах:\n"
-        "• Автоматически общается с клиентами 24/7 💬\n"
-        "• Мгновенно отвечает на вопросы ⚡\n"
-        "• Проводит клиента по воронке 🛍️\n"
-        "• Экономит твои ресурсы и время ⏳\n\n"
-        "🧠 Это не просто бот. Это инструмент для роста. Напиши /help, чтобы узнать, на что он ещё способен!"
+        f"<b>Привет, {user_name}! 👋</b>\n\n"
+        "Позволь показать, как <b>Telegram-бот</b> может помочь тебе продавать и зарабатывать:\n\n"
+        "🧠 Отвечает за тебя 24/7\n"
+        "⚡ Помогает клиентам принять решение\n"
+        "🛍️ Ведёт по воронке и закрывает сделки\n"
+        "⏳ Экономит твоё время и силы\n\n"
+        "🔥 Это не просто бот — это твой <b>продавец</b> в Telegram.\n"
+        "👇 Нажми кнопку, чтобы увидеть реальные отзывы:"
     )
-    await message.answer_photo(image, caption=caption)
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="💬 Отзывы клиентов", callback_data="show_reviews")
+    await message.answer_photo(image, caption=caption, reply_markup=builder.as_markup())
+
+@dp.callback_query(lambda c: c.data == "show_reviews")
+async def show_reviews_callback(callback: types.CallbackQuery):
+    folder_path = os.path.join(os.path.dirname(__file__), "images", "reviews")
+    if not os.path.exists(folder_path):
+        await callback.message.answer("Отзывы пока не загружены.")
+        return
+
+    files = sorted([
+        f for f in os.listdir(folder_path)
+        if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+    ])
+
+    if not files:
+        await callback.message.answer("Отзывы пока не найдены.")
+        return
+
+    media_group = [
+        types.InputMediaPhoto(
+            media=FSInputFile(os.path.join(folder_path, file))
+        ) for file in files[:10]
+    ]
+
+    if len(media_group) > 1:
+        await callback.message.answer_media_group(media_group)
+    else:
+        await callback.message.answer_photo(media_group[0].media)
+
+    await callback.message.answer("🔥 Хочешь такой же бот? Просто напиши мне или нажми /start")
+    await callback.answer()
 
 @dp.message(Command("help"))
 async def help_handler(message: types.Message):
