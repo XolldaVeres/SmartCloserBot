@@ -1,64 +1,76 @@
 import os
-from aiohttp import web
-from aiogram import Bot, Dispatcher, types, F
+from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiogram.types import Message, CallbackQuery, FSInputFile, InputMediaPhoto
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+from aiogram.webhook.aiohttp_server import setup_application
+from aiohttp import web
+from dotenv import load_dotenv
 
+load_dotenv()
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
 
+# Кнопки
+def main_menu():
+    builder = InlineKeyboardBuilder()
+    builder.button(text="👀 Посмотреть отзывы", callback_data="show_reviews")
+    return builder.as_markup()
 
-@dp.message(F.text.lower().in_({"/start", "старт"}))
+# /start
+@dp.message(F.text.in_({"/start", "старт", "Старт"}))
 async def start(message: Message):
     user_name = message.from_user.first_name or "друг"
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📸 Посмотреть отзывы и примеры", callback_data="show_reviews")]
-    ])
     await message.answer(
-        f"👋 Привет, {user_name}!\n\n"
-        f"<b>Я — SmartCloserBot 🤖</b>\n\n"
-        f"🚀 Помогаю продавать 24/7, даже когда ты спишь\n"
-        f"💬 Отвечаю клиентам вместо тебя\n"
-        f"🧠 Умею подводить к заявке и продажам\n"
-        f"📊 Идеален для бизнеса, авто, услуг и не только\n\n"
-        f"👇 Нажми, чтобы увидеть отзывы и примеры",
-        reply_markup=kb
+        f"👋 Привет, <b>{user_name}</b>!\n\n"
+        "Я — Telegram-бот, который помогает продавать 24/7 🛍️\n"
+        "📌 Автоматически отвечает клиентам\n"
+        "📌 Ведёт по воронке и собирает заявки\n"
+        "📌 Показывает примеры и продаёт без участия\n\n"
+        "👇 Нажми кнопку, чтобы увидеть отзывы и примеры 👇",
+        reply_markup=main_menu()
     )
 
-
+# Отзывы
 @dp.callback_query(F.data == "show_reviews")
-async def show_reviews(callback: types.CallbackQuery):
-    media = types.MediaGroup(
-        media=[
-            types.InputMediaPhoto(media=types.FSInputFile("images/reviews/photo_2025-07-05_21-20-02.jpg")),
-            types.InputMediaPhoto(media=types.FSInputFile("images/reviews/photo_2025-07-05_21-20-02 (2).jpg")),
-            types.InputMediaPhoto(media=types.FSInputFile("images/reviews/photo_2025-07-05_21-20-03.jpg")),
-            types.InputMediaPhoto(media=types.FSInputFile("images/reviews/photo_2025-07-05_23-16-11.jpg")),
-            types.InputMediaPhoto(media=types.FSInputFile("images/reviews/photo_2025-07-08_16-18-22.jpg")),
-        ]
-    )
-    await callback.message.answer_media_group(media)
-    await callback.message.answer("⭐️ Вот примеры отзывов от довольных клиентов.\n\n"
-                                  "Если хочешь такой же бот — пиши, и я всё настрою под тебя 😉")
-    await callback.answer()
+async def show_reviews(callback: CallbackQuery):
+    reviews_path = "images/reviews"
+    image_files = sorted([
+        f for f in os.listdir(reviews_path)
+        if f.lower().endswith(('.jpg', '.jpeg', '.png'))
+    ])
 
+    if not image_files:
+        await callback.message.answer("❌ Отзывы пока не загружены.")
+        return
 
-@dp.message()
-async def fallback(message: Message):
-    await message.answer("Напиши /start или нажми на кнопку, чтобы начать 🌟")
+    media = [
+        InputMediaPhoto(media=FSInputFile(f"{reviews_path}/{img}"))
+        for img in image_files
+    ]
+    await bot.send_media_group(callback.message.chat.id, media)
 
+    await callback.answer("Отзывы загружены ✅")
 
-async def main():
+# Webhook
+async def on_startup(app):
     await bot.set_webhook(WEBHOOK_URL)
+
+async def on_shutdown(app):
+    await bot.delete_webhook()
+
+def create_app():
     app = web.Application()
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/webhook")
+    app.on_startup.append(on_startup)
+    app.on_shutdown.append(on_shutdown)
+    dp.include_routers()
     setup_application(app, dp, bot=bot)
     return app
 
+app = create_app()
 
 if __name__ == "__main__":
-    web.run_app(main(), port=int(os.getenv("PORT", 8080)))
+    web.run_app(app, host="0.0.0.0", port=8080)
