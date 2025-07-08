@@ -1,10 +1,10 @@
 {
   "build": {
     "env": {
-      "TOKEN": "${TOKEN}",
-      "OPENAI_API_KEY": "${OPENAI_API_KEY}",
-      "WEBHOOK_URL": "${WEBHOOK_URL}"
+      "PYTHON_VERSION": "3.12"
     }
   },
-  "start": "python main.py"
+  "deploy": {
+    "startCommand": "python main.py"
+  }
 }
