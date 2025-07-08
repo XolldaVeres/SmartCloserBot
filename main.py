@@ -1,76 +1,52 @@
-import logging
 import os
-from aiogram import Bot, Dispatcher, F, Router
+from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import Message, FSInputFile
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from aiohttp import web
+from aiogram.client.default import DefaultBotProperties
+from aiogram.webhook.aiohttp_server import setup_application
+from aiohttp.web import Application
 from dotenv import load_dotenv
 
-# Загрузка переменных
 load_dotenv()
+
 TOKEN = os.getenv("TOKEN")
-WEBHOOK_PATH = "/webhook"
-WEBHOOK_URL = os.getenv("WEBHOOK_URL")
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")  # Без /webhook
 
-# Логирование
-logging.basicConfig(level=logging.INFO)
-
-# Бот и диспетчер
-bot = Bot(token=TOKEN, default=ParseMode.HTML)
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
-router = Router()
 
-# Функция для отзывов
-def get_reviews():
-    folder = "images/reviews"
-    if not os.path.exists(folder):
-        return []
-    return [os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith(".jpg")]
-
-# Старт
-@router.message(F.text == "/start")
+@dp.message(F.text.lower() == "/start")
 async def cmd_start(message: Message):
-    user = message.from_user.first_name or "друг"
+    name = message.from_user.first_name or "друг"
     await message.answer(
-        f"👋 Привет, <b>{user}</b>!\n\n"
-        "Вот что умеет этот бот:\n"
+        f"👋 Привет, <b>{name}</b>!\n\n"
+        "Готов показать, как Telegram-бот помогает продавать 24/7 🧠\n\n"
         "🤖 Автоматически отвечает клиентам\n"
-        "📩 Собирает заявки 24/7\n"
-        "📈 Повышает продажи и экономит время\n\n"
-        "👇 Напиши <b>отзывы</b>, чтобы посмотреть реальные примеры"
+        "📩 Ведёт по воронке и собирает заявки\n"
+        "⏱ Экономит время и продаёт без участия\n\n"
+        "👇 Нажми кнопку, чтобы увидеть отзывы и примеры"
     )
 
-# Отзывы
-@router.message(F.text.lower().contains("отзыв"))
+@dp.message(lambda msg: msg.text and msg.text.lower() in ["отзывы", "покажи отзывы"])
 async def show_reviews(message: Message):
-    paths = get_reviews()
-    if not paths:
-        await message.answer("Пока нет отзывов 🤷‍♂️")
-        return
-    for path in paths:
-        file = FSInputFile(path)
-        await message.answer_photo(photo=file)
+    folder = "images/reviews"
+    files = sorted([
+        f for f in os.listdir(folder)
+        if f.lower().endswith((".jpg", ".jpeg", ".png"))
+    ])
+    for f_name in files:
+        path = os.path.join(folder, f_name)
+        photo = FSInputFile(path)
+        await message.answer_photo(photo, caption="📝 Отзыв клиента")
 
-# Роутер
-dp.include_router(router)
+async def on_startup(bot: Bot):
+    await bot.set_webhook(WEBHOOK_URL + "/webhook")  # ← Добавляем вручную
 
-# Хуки
-async def on_startup(_: web.Application):
-    await bot.set_webhook(f"{WEBHOOK_URL}{WEBHOOK_PATH}")
-
-async def on_shutdown(_: web.Application):
-    await bot.delete_webhook()
-
-# Приложение
-async def create_app():
-    app = web.Application()
-    app.on_startup.append(on_startup)
-    app.on_shutdown.append(on_shutdown)
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path=WEBHOOK_PATH)
+def create_app():
+    app = Application()
+    dp.startup.register(on_startup)
+    app["bot"] = bot
+    setup_application(app, dp, bot=bot, path="/webhook")  # ← Указываем путь
     return app
 
-# Запуск
-if __name__ == "__main__":
-    app = create_app()
-    web.run_app(app, host="0.0.0.0", port=8080)
+app = create_app()
