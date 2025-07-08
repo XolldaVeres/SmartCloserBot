@@ -16,23 +16,20 @@ bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
 router = Router()
 
-# Обработчик команды /start
 @router.message(F.text == "/start")
 async def start_handler(message: Message):
     await message.answer("✅ Всё работает! Бот отвечает. 🚀")
 
-# Установка вебхука при старте
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
-# Главная точка входа
-def main():
+async def main():
     dp.include_router(router)
     dp.startup.register(on_startup)
 
     app = web.Application()
-    setup_application(app, dp, bot=bot)  # важно: без await
-    web.run_app(app, host="0.0.0.0", port=8080)
+    await setup_application(app, dp, bot=bot)  # ВАЖНО: здесь должен быть await
+    return app
 
 if __name__ == "__main__":
-    main()
+    web.run_app(main(), host="0.0.0.0", port=8080)
