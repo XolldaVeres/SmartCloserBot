@@ -1,0 +1,9 @@
+{
+  "build": {
+    "env": {
+      "TELEGRAM_TOKEN": "${TELEGRAM_TOKEN}",
+      "WEBHOOK_URL": "${WEBHOOK_URL}"
+    }
+  },
+  "start": "uvicorn main:app --host 0.0.0.0 --port 8080"
+}
