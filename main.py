@@ -1,36 +1,49 @@
+import asyncio
+import logging
 import os
-from aiohttp import web
-from dotenv import load_dotenv
+
 from aiogram import Bot, Dispatcher, types
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import BotCommand
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiohttp import web
+from dotenv import load_dotenv
 
+# Загружаем переменные из .env
 load_dotenv()
-
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-bot = Bot(token=TOKEN, default=types.DefaultBotProperties(parse_mode=ParseMode.HTML))
+# Настройка логов
+logging.basicConfig(level=logging.INFO)
+
+# Инициализация бота и диспетчера
+bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
 
-# 👉 Хендлер на /start
-@dp.message()
-async def start_handler(message: types.Message):
-    if message.text == "/start":
-        await message.answer("✅ Webhook работает стабильно. Бот в норме.")
+# Хендлер на команду /start
+@dp.message(commands=["start"])
+async def cmd_start(message: types.Message):
+    await message.answer("Бот успешно запущен ✅")
 
-# 🔁 Подключаем webhook сразу на корень ("/")
-async def on_startup(bot: Bot):
+# Настройка вебхука
+async def on_startup(app: web.Application):
     await bot.set_webhook(WEBHOOK_URL)
 
-async def on_shutdown(bot: Bot):
+# Удаляем вебхук на завершение
+async def on_shutdown(app: web.Application):
     await bot.delete_webhook()
 
+# Создаём aiohttp приложение
 def main():
     app = web.Application()
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")  # слушаем "/"
-    setup_application(app, dp, bot=bot, on_startup=on_startup, on_shutdown=on_shutdown)
+    app.on_startup.append(on_startup)
+    app.on_shutdown.append(on_shutdown)
+
+    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
+
+    setup_application(app, dp, bot=bot)
     web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
 
 if __name__ == "__main__":
