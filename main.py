@@ -7,16 +7,17 @@ from aiogram.client.default import DefaultBotProperties
 from aiohttp import web
 from dotenv import load_dotenv
 
+# Load .env variables
 load_dotenv()
-
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
+# Bot settings
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
 router = Router()
 
-# /start
+# Handlers
 @router.message(F.text == "/start")
 async def start_handler(message: Message):
     keyboard = ReplyKeyboardMarkup(
@@ -30,7 +31,6 @@ async def start_handler(message: Message):
         reply_markup=keyboard
     )
 
-# Демка
 @router.message(F.text == "📌 Показать демо 🚀")
 async def demo_handler(message: Message):
     await message.answer(
@@ -40,7 +40,7 @@ async def demo_handler(message: Message):
         "— Добавим ИИ, видео, кнопки и чат 💡"
     )
 
-# webhook и запуск
+# Webhook setup
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
