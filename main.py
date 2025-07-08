@@ -1,6 +1,5 @@
 import os
-import asyncio
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
 from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 from aiogram.webhook.aiohttp_server import setup_application
@@ -15,14 +14,13 @@ WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
+router = Router()
 
 # Стартовое сообщение
-@dp.message(F.text == "/start")
+@router.message(F.text == "/start")
 async def start_handler(message: Message):
     keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="📌 Показать демо 🚀")],
-        ],
+        keyboard=[[KeyboardButton(text="📌 Показать демо 🚀")]],
         resize_keyboard=True
     )
     await message.answer(
@@ -32,8 +30,8 @@ async def start_handler(message: Message):
         reply_markup=keyboard
     )
 
-# Ответ на демо-кнопку
-@dp.message(F.text == "📌 Показать демо 🚀")
+# Демо
+@router.message(F.text == "📌 Показать демо 🚀")
 async def demo_handler(message: Message):
     await message.answer(
         "📷 <b>Вот как может выглядеть демонстрация товара</b>:\n"
@@ -42,14 +40,15 @@ async def demo_handler(message: Message):
         "• Убедительное вовлечение и контакт 📞"
     )
 
-# Webhook запуск
+# Запуск webhook
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
 async def main():
-    app = web.Application()
+    dp.include_router(router)
     dp.startup.register(on_startup)
-    dp.include_router(dp)  # важно!
+
+    app = web.Application()
     setup_application(app, dp, bot=bot)
     return app
 
