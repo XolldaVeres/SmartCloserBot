@@ -129,5 +129,9 @@ app = web.Application()
 SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
 setup_application(app, dp, bot=bot)
 
+@app.on_startup.append
+async def on_startup(app):
+    await bot.set_webhook(WEBHOOK_URL)
+
 if __name__ == "__main__":
     web.run_app(app, port=int(os.getenv("PORT", 8080)))
