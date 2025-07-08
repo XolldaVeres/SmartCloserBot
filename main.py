@@ -40,14 +40,13 @@ async def demo_handler(message: Message):
         "• Убедительное вовлечение и контакт 📞"
     )
 
-# Запуск webhook
+# Webhook
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
 async def main():
     dp.include_router(router)
     dp.startup.register(on_startup)
-
     app = web.Application()
     setup_application(app, dp, bot=bot)
     return app
