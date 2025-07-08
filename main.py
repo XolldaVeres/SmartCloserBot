@@ -1,8 +1,8 @@
 import os
 from aiogram import Bot, Dispatcher, Router, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiogram.types import Message, FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
+from aiogram.webhook.aiohttp_server import setup_application
 from aiogram.client.default import DefaultBotProperties
 from aiohttp import web
 from dotenv import load_dotenv
@@ -32,8 +32,8 @@ async def start_handler(message: Message):
     await message.answer_photo(photo=photo, caption=caption, reply_markup=keyboard)
 
 @router.callback_query(F.data == "demo")
-async def demo_handler(callback):
-    await callback.answer("Скоро будет демо")
+async def demo_handler(callback: CallbackQuery):
+    await callback.answer("Скоро будет демо", show_alert=True)
 
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
@@ -41,10 +41,8 @@ async def on_startup(bot: Bot):
 async def main():
     dp.include_router(router)
     dp.startup.register(on_startup)
-
     app = web.Application()
-    setup_application(app, dp, bot=bot)  # <=== без await, исправлено
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/webhook")  # <=== вручную обработчик
+    await setup_application(app, dp, bot=bot, path="/webhook")
     return app
 
 if __name__ == "__main__":
