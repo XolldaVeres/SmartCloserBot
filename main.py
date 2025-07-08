@@ -1,38 +1,34 @@
 import os
-import asyncio
-import logging
-from fastapi import FastAPI
-from aiogram import Bot, Dispatcher, F, types
-from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram import Bot, Dispatcher, types
 from aiogram.types import FSInputFile
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
+from fastapi import FastAPI
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 
-# Настройка логов
-logging.basicConfig(level=logging.INFO)
+from aiohttp import web
+import asyncio
 
-# Переменные окружения
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-# Создание бота и диспетчера
-bot = Bot(token=TOKEN)
+bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
 app = FastAPI()
 
-# Хендлер команды /start
-@dp.message(F.text == "/start")
+@dp.message()
 async def start_handler(message: types.Message):
-    await message.answer("Привет! Это SmartCloserBot 🤖")
+    if message.text == "/start":
+        photo = FSInputFile("images/presentation.jpg")
+        await message.answer_photo(photo, caption="🚗 SmartCloserBot — авто продаёт сам. 24/7.\n\nЖми /help или пиши свой вопрос")
 
-    # Отправка фото из папки images
-    if os.path.exists("images") and os.path.isdir("images"):
-        for filename in sorted(os.listdir("images")):
-            if filename.lower().endswith((".jpg", ".jpeg", ".png")):
-                photo = FSInputFile(f"images/{filename}")
-                await message.answer_photo(photo)
-
-# Настройка вебхука при старте
 @app.on_event("startup")
 async def on_startup():
     await bot.set_webhook(f"{WEBHOOK_URL}/webhook")
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/webhook")
+
+@app.on_event("shutdown")
+async def on_shutdown():
+    await bot.delete_webhook()
+
+SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/webhook")
+setup_application(app, dp, bot=bot)
