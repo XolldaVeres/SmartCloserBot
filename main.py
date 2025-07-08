@@ -1,30 +1,28 @@
-import os
-from aiogram import Bot, Dispatcher, types
-from aiogram.enums import ParseMode
+from fastapi import FastAPI, Request
+from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.filters import CommandStart
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from aiohttp import web
+from aiogram.types import Update
+import os
 
-# Поддержка обеих переменных, автоматически
-TOKEN = os.getenv("TG_TOKEN") or os.getenv("TOKEN")
+TOKEN = os.getenv("TG_TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
+bot = Bot(token=TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
-router = dp
+app = FastAPI()
 
-@router.message(CommandStart())
-async def cmd_start(message: types.Message):
-    await message.answer("👋 Привет! Это стабильный бот-презентация. Готов к расширению!")
+@app.post("/webhook")
+async def webhook_handler(request: Request):
+    data = await request.json()
+    update = Update.model_validate(data)
+    await dp._process_update(bot, update)
+    return {"ok": True}
 
-async def on_startup(bot: Bot):
+@dp.message()
+async def start_handler(message):
+    await message.answer("✅ Бот работает. Привет!")
+
+# Установка вебхука на старте
+@app.on_event("startup")
+async def on_startup():
     await bot.set_webhook(WEBHOOK_URL)
-
-def create_app():
-    app = web.Application()
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/webhook")
-    app.on_startup.append(lambda _: on_startup(bot))
-    return app
-
-app = create_app()
