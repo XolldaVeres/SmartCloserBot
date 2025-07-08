@@ -1,76 +1,80 @@
 import os
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, F, Router, types
 from aiogram.enums import ParseMode
-from aiogram.types import Message, CallbackQuery, FSInputFile, InputMediaPhoto
-from aiogram.utils.keyboard import InlineKeyboardBuilder
+from aiogram.types import FSInputFile, InputMediaPhoto, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.webhook.aiohttp_server import setup_application
 from aiohttp import web
 from dotenv import load_dotenv
 
 load_dotenv()
+
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
+router = Router()
 
-# Кнопки
-def main_menu():
-    builder = InlineKeyboardBuilder()
-    builder.button(text="👀 Посмотреть отзывы", callback_data="show_reviews")
-    return builder.as_markup()
 
-# /start
-@dp.message(F.text.in_({"/start", "старт", "Старт"}))
-async def start(message: Message):
-    user_name = message.from_user.first_name or "друг"
-    await message.answer(
-        f"👋 Привет, <b>{user_name}</b>!\n\n"
-        "Я — Telegram-бот, который помогает продавать 24/7 🛍️\n"
-        "📌 Автоматически отвечает клиентам\n"
-        "📌 Ведёт по воронке и собирает заявки\n"
-        "📌 Показывает примеры и продаёт без участия\n\n"
-        "👇 Нажми кнопку, чтобы увидеть отзывы и примеры 👇",
-        reply_markup=main_menu()
+@router.message(F.text == "/start")
+async def start_handler(message: types.Message):
+    name = message.from_user.first_name or "друг"
+    text = (
+        f"👋 Привет, <b>{name}</b>!\n\n"
+        "🤖 Это SmartCloserBot — Telegram-бот, который помогает продавать 24/7 💸\n\n"
+        "✅ Автоматически отвечает клиентам\n"
+        "✅ Ведёт по воронке и собирает заявки\n"
+        "✅ Экономит время и продаёт без участия\n\n"
+        "👇 Нажми кнопку, чтобы увидеть отзывы и примеры:"
+    )
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="📸 Посмотреть отзывы", callback_data="show_reviews")]
+        ]
+    )
+    await message.answer_photo(
+        photo=FSInputFile("images/presentation.jpg"),
+        caption=text,
+        reply_markup=keyboard
     )
 
-# Отзывы
-@dp.callback_query(F.data == "show_reviews")
-async def show_reviews(callback: CallbackQuery):
-    reviews_path = "images/reviews"
+
+@router.callback_query(F.data == "show_reviews")
+async def show_reviews(callback_query: types.CallbackQuery):
+    image_folder = "images/reviews"
     image_files = sorted([
-        f for f in os.listdir(reviews_path)
-        if f.lower().endswith(('.jpg', '.jpeg', '.png'))
+        f for f in os.listdir(image_folder)
+        if f.endswith((".jpg", ".jpeg", ".png"))
     ])
 
-    if not image_files:
-        await callback.message.answer("❌ Отзывы пока не загружены.")
-        return
+    media = []
+    for i, image_name in enumerate(image_files):
+        image_path = os.path.join(image_folder, image_name)
+        if i == 0:
+            media.append(InputMediaPhoto(media=FSInputFile(image_path), caption="Вот что говорят о работе бота 👇"))
+        else:
+            media.append(InputMediaPhoto(media=FSInputFile(image_path)))
 
-    media = [
-        InputMediaPhoto(media=FSInputFile(f"{reviews_path}/{img}"))
-        for img in image_files
-    ]
-    await bot.send_media_group(callback.message.chat.id, media)
+    if media:
+        await callback_query.message.answer_media_group(media)
+    else:
+        await callback_query.message.answer("Отзывов пока нет.")
 
-    await callback.answer("Отзывы загружены ✅")
+    await callback_query.answer()
 
-# Webhook
-async def on_startup(app):
+
+async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
-async def on_shutdown(app):
-    await bot.delete_webhook()
 
 def create_app():
+    dp.include_routers(router)
     app = web.Application()
-    app.on_startup.append(on_startup)
-    app.on_shutdown.append(on_shutdown)
-    dp.include_routers()
+    dp.startup.register(on_startup)
     setup_application(app, dp, bot=bot)
     return app
 
-app = create_app()
 
 if __name__ == "__main__":
-    web.run_app(app, host="0.0.0.0", port=8080)
+    import asyncio
+    web.run_app(create_app(), host="0.0.0.0", port=8080)
