@@ -1,73 +1,57 @@
-from aiogram import Bot, Dispatcher, types
-from aiogram.enums.parse_mode import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import FSInputFile
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from aiohttp import web
 import os
-import logging
+import asyncio
+from aiogram import Bot, Dispatcher, F
+from aiogram.enums import ParseMode
+from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.webhook.aiohttp_server import setup_application
+from aiogram.client.default import DefaultBotProperties
+from aiohttp import web
+from dotenv import load_dotenv
+
+load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher(storage=MemoryStorage())
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher()
 
-# Вовлечение + первое сообщение
-@dp.message(commands=["start"])
-async def start_handler(message: types.Message):
-    await message.answer("""
-<b>🔥 Привет! Я Telegram-бот-презентация, который продаёт за тебя 24/7!</b> 🤖💰
-
-⚡ Я:
-✅ мгновенно отвечаю клиентам
-✅ показываю фото и видео 📸🎥
-✅ подогреваю интерес 🧠
-✅ веду к покупке через диалог 💬
-✅ сохраняю заявки и веду базу 📊
-
-🎯 Хочешь увидеть в деле? Напиши или нажми кнопку 👇
-    """, reply_markup=types.ReplyKeyboardMarkup(
-        keyboard=[[types.KeyboardButton(text="Показать демо 🚀")]],
+# Стартовое сообщение
+@dp.message(F.text == "/start")
+async def start_handler(message: Message):
+    keyboard = ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="📌 Показать демо 🚀")],
+        ],
         resize_keyboard=True
-    ))
+    )
+    await message.answer(
+        "✅ Бот запущен. Всё работает! 🚀\n\n"
+        "🤖 Я презентационный Telegram-бот.\n"
+        "✨ Показываю товар, веду к покупке и сохраняю заявки 💬",
+        reply_markup=keyboard
+    )
 
-# Демо кнопка
-@dp.message(lambda m: m.text == "Показать демо 🚀")
-async def demo_handler(message: types.Message):
-    photo = FSInputFile("media/demo.jpg")
-    video = FSInputFile("media/demo.mp4")
+# Ответ на демо-кнопку
+@dp.message(F.text == "📌 Показать демо 🚀")
+async def demo_handler(message: Message):
+    await message.answer(
+        "📷 <b>Вот как может выглядеть демонстрация товара</b>:\n"
+        "• Фото, видео, кнопки, отзывы\n"
+        "• Быстрые ответы, оформление\n"
+        "• Убедительное вовлечение и контакт 📞"
+    )
 
-    await message.answer_photo(photo, caption="📸 <b>Вот так я показываю ваш товар или услугу!</b>")
-    await message.answer_video(video, caption="🎥 <b>А вот видео — живое, понятно и вовлекает!</b>")
-
-    await message.answer("""
-💬 Клиенты не просто смотрят, а взаимодействуют со мной. 
-Я веду диалог, вовлекаю, подсказываю и подогреваю интерес 🔥
-
-📦 Примеры функций:
-- Кнопки с выбором
-- Запись на консультацию
-- Отправка заявки в таблицу
-- Интеграция с CRM
-- ИИ-ассистент с OpenAI 🧠
-
-🧩 <b>Бот может стать вашим ассистентом, продавцом и презентацией в одном!</b>
-    """)
-
-    await message.answer("Отзывы и примеры 👇\nhttps://t.me/your_portfolio_channel")
-
-# Запуск
-async def on_startup(bot):
+# Webhook запуск
+async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
 async def main():
     app = web.Application()
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
+    dp.startup.register(on_startup)
+    dp.include_router(dp)  # важно!
     setup_application(app, dp, bot=bot)
-    await on_startup(bot)
     return app
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
     web.run_app(main(), host="0.0.0.0", port=8080)
