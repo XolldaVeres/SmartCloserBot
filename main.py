@@ -1,42 +1,35 @@
 import os
-import logging
 from aiogram import Bot, Dispatcher, types
-from aiogram.types import Message
 from aiogram.enums import ParseMode
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
+from dotenv import load_dotenv
 
-# ВСТАВЛЕННЫЙ ТОКЕН БОТА
-BOT_TOKEN = "8173347071:AAFhlfBLODCevu2xByZ5ZycKByKoxxQKd6A"
-WEBHOOK_URL = "https://tg-bot-production-9ac6.up.railway.app/webhook"
+load_dotenv()
 
-# Настройка логов
-logging.basicConfig(level=logging.INFO)
+TOKEN = os.getenv("TOKEN")
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
-# Инициализация бота и диспетчера
-bot = Bot(token=BOT_TOKEN, parse_mode=ParseMode.HTML)
+bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
 
-# Обработчик команды /start
 @dp.message()
-async def start_handler(message: Message):
+async def start_handler(message: types.Message):
     if message.text == "/start":
         await message.answer("✅ Бот запущен. Всё работает! 🚀")
 
-# Функция запуска
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
-# Запуск aiohttp-сервера
 async def main():
     app = web.Application()
     dp.startup.register(on_startup)
 
-    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/webhook")
-    setup_application(app, dp)
+    webhook_handler = SimpleRequestHandler(dispatcher=dp, bot=bot)
+    webhook_handler.register(app, path="/webhook")
 
-    port = int(os.getenv("PORT", 8080))
+    setup_application(app, dp, bot=bot)
     return app
 
 if __name__ == "__main__":
-    web.run_app(main(), host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
+    web.run_app(main(), host="0.0.0.0", port=8080)
