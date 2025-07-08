@@ -28,7 +28,7 @@ def main():
     dp.startup.register(on_startup)
 
     app = web.Application()
-    setup_application(app, dp, bot=bot)  # без await!
+    setup_application(app, dp, bot=bot, route_name="webhook")  # важно: route_name — webhook
     web.run_app(app, host="0.0.0.0", port=8080)
 
 if __name__ == "__main__":
