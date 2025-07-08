@@ -17,8 +17,34 @@ dp = Dispatcher()
 
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
-    await message.answer("✅ Бот запущен. Всё работает! 🚀")
+    photo_path = "images/presentation.jpg"
+    caption = (
+        "👋 Привет! Это <b>демонстрационный Telegram-бот</b> 🤖\n\n"
+        "Он может:\n"
+        "• Представлять товар\n"
+        "• Принимать заявки\n"
+        "• Продавать за тебя 24/7\n\n"
+        "👇 Посмотри сам, как это выглядит:"
+    )
 
+    keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(text="Попробовать бота", url="https://t.me/YourBotUsername")],
+        [types.InlineKeyboardButton(text="Заказать такого же 🤖", url="https://t.me/YourManagerUsername")],
+        [types.InlineKeyboardButton(text="Оставить заявку 📩", callback_data="leave_request")]
+    ])
+
+    await message.answer_photo(
+        photo=types.FSInputFile(photo_path),
+        caption=caption,
+        reply_markup=keyboard
+    )
+
+@dp.callback_query(lambda c: c.data == "leave_request")
+async def handle_request(callback_query: types.CallbackQuery):
+    await callback_query.message.answer("📩 Оставь заявку: @YourManagerUsername")
+    await callback_query.answer()
+
+# Webhook-сервер
 async def on_shutdown(app: web.Application):
     await bot.delete_webhook()
 
