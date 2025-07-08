@@ -18,7 +18,6 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
-
 openai.api_key = OPENAI_API_KEY
 
 @dp.message(Command("start"))
@@ -31,7 +30,6 @@ async def start_handler(message: types.Message):
         return
 
     image = FSInputFile(image_path)
-
     caption = (
         f"<b>Привет, {user_name}! 👋</b>\n\n"
         "Позволь показать, как <b>Telegram-бот</b> может помочь тебе продавать и зарабатывать:\n\n"
@@ -125,13 +123,12 @@ async def ai_chat(message: types.Message):
     answer = response.choices[0].message.content
     await message.answer(answer)
 
-app = web.Application()
-SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
-setup_application(app, dp, bot=bot)
-
-@app.on_startup.append
-async def on_startup(app):
+async def main():
     await bot.set_webhook(WEBHOOK_URL)
+    app = web.Application()
+    SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path="/")
+    setup_application(app, dp, bot=bot)
+    return app
 
 if __name__ == "__main__":
-    web.run_app(app, port=int(os.getenv("PORT", 8080)))
+    web.run_app(main(), port=int(os.getenv("PORT", 8080)))
