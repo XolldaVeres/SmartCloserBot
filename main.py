@@ -40,10 +40,4 @@ async def on_startup(bot: Bot):
 
 async def main():
     dp.include_router(router)
-    dp.startup.register(on_startup)
-    app = web.Application()
-    await setup_application(app, dp, bot=bot, path="/webhook")
-    return app
-
-if __name__ == "__main__":
-    web.run_app(main(), host="0.0.0.0", port=8080)
+    dp.startup.regist
