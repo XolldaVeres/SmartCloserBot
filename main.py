@@ -11,7 +11,7 @@ load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
 WEBHOOK_PATH = "/webhook"
-WEBHOOK_URL = os.getenv("WEBHOOK_URL")  # должен оканчиваться на /webhook
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")  # https://.../webhook
 
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
@@ -24,13 +24,13 @@ async def start_handler(message: Message):
 async def on_startup(bot: Bot):
     await bot.set_webhook(WEBHOOK_URL)
 
-async def main():
+def main():
     dp.include_router(router)
     dp.startup.register(on_startup)
 
     app = web.Application()
-    await setup_application(app, dp, bot=bot, path=WEBHOOK_PATH)  # ВАЖНО: добавить path=...
-    return app
+    setup_application(app, dp, bot=bot, path=WEBHOOK_PATH)  # ⛔️ БЕЗ await
+    web.run_app(app, host="0.0.0.0", port=8080)
 
 if __name__ == "__main__":
-    web.run_app(main(), host="0.0.0.0", port=8080)
+    main()
