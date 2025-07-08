@@ -10,7 +10,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
-WEBHOOK_URL = os.getenv("WEBHOOK_URL")
+WEBHOOK_PATH = "/webhook"
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")  # должен оканчиваться на /webhook
 
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
@@ -28,7 +29,7 @@ async def main():
     dp.startup.register(on_startup)
 
     app = web.Application()
-    await setup_application(app, dp, bot=bot)  # ВАЖНО: здесь должен быть await
+    await setup_application(app, dp, bot=bot, path=WEBHOOK_PATH)  # ВАЖНО: добавить path=...
     return app
 
 if __name__ == "__main__":
