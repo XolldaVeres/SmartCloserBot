@@ -1,115 +1,104 @@
-import os
-import logging
-import re
 from aiogram import Bot, Dispatcher, F, types
-from aiogram.enums import ParseMode
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.utils.markdown import hbold
-from openai import OpenAI
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
+from aiogram.utils import executor
 from dotenv import load_dotenv
+import os
+import openai
+import asyncio
 
 load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-OWNER_ID = int(os.getenv("OWNER_ID", 0))
+OWNER_ID = int(os.getenv("OWNER_ID"))
 
-logging.basicConfig(level=logging.INFO)
+openai.api_key = OPENAI_API_KEY
+bot = Bot(token=TOKEN)
+dp = Dispatcher()
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher(storage=MemoryStorage())
-client = OpenAI(api_key=OPENAI_API_KEY)
+# Кнопки
+main_keyboard = ReplyKeyboardMarkup(resize_keyboard=True)
+main_keyboard.add(
+    KeyboardButton("📦 Услуги и цены"),
+    KeyboardButton("📍 Где применяется"),
+    KeyboardButton("🗨️ Просто пообщаться")
+)
 
-# --- КНОПКИ ---
-def get_main_keyboard():
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📌 Услуги и цены", callback_data="services")],
-        [InlineKeyboardButton(text="📍 Где применяется бот?", callback_data="where")],
-        [InlineKeyboardButton(text="💬 Просто пообщаться", callback_data="chat")],
-    ])
-    return kb
+# Системный промт
+SYSTEM_PROMPT = "Ты — доброжелательный, умный Telegram-бот–ассистент, который ведёт тёплую, но краткую беседу без воды, помогает клиенту понять, зачем нужен Telegram-бот. Ты рассказываешь, чем можешь быть полезен, не навязываешь, но подталкиваешь к заказу, будто это очевидно. Не говори 'я — бот', просто веди беседу, как ассистент с опытом."
 
-# --- ФИЛЬТР МУСОРА ---
-def is_gibberish(text):
-    # исправлено: корректный шаблон без конфликта кавычек
-    allowed_pattern = r"^[a-zA-Zа-яА-Я0-9 .,!?…()\n\r\-+*%@:]+$"
-    return not bool(re.match(allowed_pattern, text)) or len(text.strip()) < 2
+# Память для сообщений (можно заменить на внешнюю БД при масштабировании)
+chat_memory = {}
 
-# --- СТАРТ ---
-@dp.message(F.text == "/start")
-async def cmd_start(message: Message):
-    await message.answer_photo(
-        photo=types.FSInputFile("images/photo1.jpg"),
-        caption=(
-            "<b>🤖 Привет! Я SmartCloser — бот-презентация и ИИ-ассистент.</b>\n\n"
-            "Показываю, как может выглядеть умный Telegram-бот, который сам:📣\n"
-            "• презентует\n• продаёт\n• отвечает\n• запоминает\n• помогает 24/7\n\n"
-            "<b>Идеален для бизнеса, услуг и презентаций</b>.\n\n"
-            "Нажмите на кнопку ниже 👇"
-        ),
-        reply_markup=get_main_keyboard()
-    )
+async def is_message_suspicious_ai(message: str) -> bool:
+    try:
+        response = openai.ChatCompletion.create(
+            model="gpt-3.5-turbo",
+            messages=[
+                {"role": "system", "content": "Ты помощник, который определяет, является ли сообщение бессмысленным или случайным набором символов. Отвечай только 'Да' или 'Нет'."},
+                {"role": "user", "content": f"Это сообщение бессмысленное или набор случайных символов? '{message}'"}
+            ],
+            temperature=0.1,
+            max_tokens=5
+        )
+        reply = response.choices[0].message.content.strip().lower()
+        return "да" in reply
+    except Exception as e:
+        print("AI-фильтр не сработал:", e)
+        return False  # если ошибка — не блокируем сообщение
 
-# --- КНОПКИ ---
-@dp.callback_query(F.data == "services")
-async def cb_services(callback: types.CallbackQuery):
-    await callback.message.answer(
-        "💼 <b>Услуги и цены</b>\n\n"
-        "• Бот-презентация: 5–10 тыс.₽\n"
-        "• Бот с умным ассистентом: 20–50 тыс.₽\n"
-        "• Кастомный бот под бизнес: от 100 тыс.₽\n\n"
-        "⚙️ Подключаем OpenAI, память, кнопки, фильтры, голос и другое по запросу."
-    )
+@dp.message(commands=["start"])
+async def start_handler(message: types.Message):
+    photo_path = "images/photo1.jpg"
+    if os.path.exists(photo_path):
+        with open(photo_path, "rb") as photo:
+            await message.answer_photo(
+                photo=photo,
+                caption="<b>Привет!</b>\n\nЯ — SmartCloserBot, умный Telegram-ассистент, который покажет, как бот может продавать услуги 24/7. Выбери, что интересно👇",
+                reply_markup=main_keyboard,
+                parse_mode="HTML"
+            )
+    else:
+        await message.answer("Добро пожаловать! (фото не найдено)", reply_markup=main_keyboard)
 
-@dp.callback_query(F.data == "where")
-async def cb_where(callback: types.CallbackQuery):
-    await callback.message.answer(
-        "📍 <b>Где применяется бот?</b>\n\n"
-        "• Продажа товаров и услуг\n"
-        "• Частные салоны и школы\n"
-        "• Франшизы\n"
-        "• Недвижимость\n"
-        "• Визитка эксперта или мастера\n"
-        "• Рекламный инструмент и консультации\n\n"
-        "А главное — работает сам 24/7, не устает и не теряет клиентов."
-    )
+@dp.message(F.text.in_(["📦 Услуги и цены", "📍 Где применяется"]))
+async def static_answers(message: types.Message):
+    if message.text == "📦 Услуги и цены":
+        await message.answer("💼 У нас есть:\n– Telegram-боты от 5 до 150 тыс ₽\n– AI-ассистенты\n– Чат-боты с CRM\n\nПиши, расскажу подробнее!")
+    elif message.text == "📍 Где применяется":
+        await message.answer("📍 Telegram-боты полезны для:\n– Продаж\n– Консультаций\n– Поддержки клиентов\n– Автоответов\n– Презентаций бизнеса")
 
-@dp.callback_query(F.data == "chat")
-async def cb_chat(callback: types.CallbackQuery):
-    await callback.message.answer("✍️ Просто напишите мне сообщение — и я с радостью отвечу! 🧠")
-
-# --- AI ОТВЕТ ---
 @dp.message()
-async def smart_reply(message: Message):
-    if is_gibberish(message.text):
-        return  # не отвечаем на мусор
+async def handle_message(message: types.Message):
+    user_id = message.from_user.id
+    user_text = message.text.strip()
 
-    prompt = [
-        {"role": "system", "content": (
-            "Ты — умный Telegram-бот, тёплый, краткий и вежливый.\n"
-            "Ты продаёшь себя как пример, объясняя зачем ты нужен.\n"
-            "Говори интересно, без воды и пафоса, но убедительно.\n"
-            "Добавляй, что ты умеешь сам презентовать услуги, собирать заявки, подсказывать.\n"
-            "Говори как человек."
-        )},
-        {"role": "user", "content": message.text},
-    ]
+    if await is_message_suspicious_ai(user_text):
+        await message.answer("⚠️ Похоже, вы случайно отправили бессмысленное сообщение. Попробуйте иначе.")
+        return
+
+    # Инициализация истории
+    if user_id not in chat_memory:
+        chat_memory[user_id] = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+    chat_memory[user_id].append({"role": "user", "content": user_text})
 
     try:
-        response = client.chat.completions.create(
+        response = openai.ChatCompletion.create(
             model="gpt-3.5-turbo",
-            messages=prompt,
-            temperature=0.7
+            messages=chat_memory[user_id][-10:],  # сохраняем до 10 сообщений
+            temperature=0.7,
+            max_tokens=300
         )
-        reply_text = response.choices[0].message.content.strip()
-        if reply_text:
-            await message.answer(reply_text)
+        reply = response.choices[0].message.content.strip()
+        chat_memory[user_id].append({"role": "assistant", "content": reply})
+        await message.answer(reply)
     except Exception as e:
-        logging.error(f"OpenAI error: {e}")
-        await message.answer("⚠️ Ошибка при получении ответа. Попробуйте позже.")
+        await message.answer("Произошла ошибка. Попробуйте позже.")
+        print("OpenAI Error:", e)
 
-# --- ЗАПУСК ---
+# Запуск
 if __name__ == "__main__":
-    import asyncio
-    asyncio.run(dp.start_polling(bot))
+    import logging
+    logging.basicConfig(level=logging.INFO)
+    dp.run_polling(bot)
