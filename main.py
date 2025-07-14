@@ -11,7 +11,7 @@ import re
 
 TOKEN = os.getenv("TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-OWNER_ID = os.getenv("OWNER_ID") or "123456789"  # Подставь свой ID
+OWNER_ID = os.getenv("OWNER_ID") or "908127191"  # Подставь свой ID
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
