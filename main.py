@@ -1,43 +1,36 @@
 import logging
 import os
+import re
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import Message, CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.filters import CommandStart
 from aiogram import types
 from dotenv import load_dotenv
-import openai
+from openai import AsyncOpenAI
 
-# Загрузка переменных окружения
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = int(os.getenv("OWNER_ID"))
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-openai.api_key = OPENAI_API_KEY
 
-# Инициализация бота
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
+ai = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
-# Хранилище данных пользователей
 user_data = {}
+user_memory = {}
 
-# Промо-текст
-PROMO_TEXT = (
-    "<b>🔥 Этот бот — не просто чат-бот.</b>\n"
-    "Он как умный ассистент, который умеет:<b> презентовать, вести диалог, фильтровать мусор</b> и делать всё красиво.\n"
-    "Создан, чтобы <b>выделить вас среди конкурентов и собирать заявки</b> 24/7."
-)
+def is_garbage(text):
+    return bool(re.fullmatch(r"[;,.\-_=+!?@#$%^&*()\[\]{}<>\\|/:\"'`~\d\s]{3,}", text.strip().lower())) or len(text.strip()) < 3
 
-# Кнопки
+# КНОПКИ
 keyboard = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text="💬 Что умеет бот?", callback_data="about")],
-    [InlineKeyboardButton(text="📦 Услуги и цены", callback_data="services")],
-    [InlineKeyboardButton(text="📝 Оставить заявку", callback_data="apply")],
-    [InlineKeyboardButton(text="🤖 Просто пообщаться", callback_data="chat")]
+    [InlineKeyboardButton(text="📌 Услуги и цены", callback_data="about")],
+    [InlineKeyboardButton(text="💬 Просто пообщаться", callback_data="talk")],
+    [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="apply")],
 ])
 
-# Стартовая команда
 @dp.message(CommandStart())
 async def start(message: Message):
     photo_path = "images/photo1.jpg"
@@ -46,69 +39,69 @@ async def start(message: Message):
         await bot.send_photo(
             chat_id=message.chat.id,
             photo=photo,
-            caption=f"{PROMO_TEXT}\n\n👇 Выбери, что тебе интересно:",
+            caption=(
+                f"<b>Привет! Я SmartCloser 🤖</b>\n\n"
+                f"Я представляю услуги умных Telegram-ботов.\n"
+                f"Могу рассказать, подсказать и даже развлечь 😊\n\n"
+                f"Нажми кнопку ниже или просто напиши сообщение ✍️"
+            ),
             reply_markup=keyboard
         )
     else:
-        await message.answer(f"{PROMO_TEXT}\n\n👇 Выбери, что тебе интересно:", reply_markup=keyboard)
+        await message.answer(
+            f"<b>Привет! Я SmartCloser 🤖</b>\n\n"
+            f"Я представляю услуги умных Telegram-ботов.\n"
+            f"Могу рассказать, подсказать и даже развлечь 😊\n\n"
+            f"Нажми кнопку ниже или просто напиши сообщение ✍️",
+            reply_markup=keyboard
+        )
 
 @dp.callback_query(F.data == "about")
 async def about(callback: CallbackQuery):
     await callback.message.answer(
-        "🤖 <b>Этот бот помогает:</b>\n"
-        "• Привлекать клиентов\n"
-        "• Отвечать на вопросы\n"
-        "• Презентовать ваши услуги\n"
-        "• Собрать заявку и передать вам\n\n"
-        "<i>Создан, чтобы выделяться, вызывать доверие и продавать красиво.</i>"
+        "💼 <b>Что может такой бот?</b>\n\n"
+        "— Умно отвечает и ведёт диалог 24/7\n"
+        "— Собирает заявки и передаёт их тебе\n"
+        "— Делает презентацию твоего бизнеса\n"
+        "— Выглядит стильно и вызывает доверие\n"
+        "— Говорит так, чтобы тебя хотели слушать и покупать 💬"
     )
 
-@dp.callback_query(F.data == "services")
-async def services(callback: CallbackQuery):
-    await callback.message.answer(
-        "📦 <b>Что входит:</b>\n"
-        "• ИИ-ассистент с диалогами\n"
-        "• Кнопки, анкета и оформление\n"
-        "• Адаптация под твой бизнес\n"
-        "• Поддержка и доработки\n\n"
-        "💰 <b>Цены:</b> от 10 000 до 100 000 ₽\n<i>Зависит от задач и функционала</i>"
-    )
-
-@dp.callback_query(F.data == "chat")
-async def free_chat(callback: CallbackQuery):
-    await callback.message.answer("Можешь просто написать мне, я постараюсь ответить 😊")
+@dp.callback_query(F.data == "talk")
+async def just_chat(callback: CallbackQuery):
+    await callback.message.answer("Напиши мне что-нибудь, и я постараюсь ответить 😊")
 
 @dp.callback_query(F.data == "apply")
 async def start_form(callback: CallbackQuery):
     user_data[callback.from_user.id] = {}
     await callback.message.answer("1️⃣ Чем вы занимаетесь? (Например: «Франшиза детского сада», «Приёмка квартир» и т.д.)")
 
-# Фильтр неадеквата
-def is_nonsense(text: str) -> bool:
-    return len(text) > 20 and any(char.isdigit() for char in text) == False and len(set(text.lower())) < 7
-
-# Обработка текста
 @dp.message(F.text)
 async def collect_info(message: Message):
     uid = message.from_user.id
+    text = message.text.strip()
+
     if uid not in user_data:
-        if is_nonsense(message.text):
-            await message.answer("Пожалуйста, напишите чуть понятнее 🙏")
-            return
+        if is_garbage(text):
+            return await message.answer("🤔 Можешь уточнить? Я пока не понял смысл…")
 
-        # Обычный диалог
-        response = openai.chat.completions.create(
+        memory = user_memory.get(uid, [])[-5:]
+        memory.append({"role": "user", "content": text})
+
+        chat_history = [{"role": "system", "content": "Ты тёплый, вежливый и полезный ассистент, который помогает, развлекает и ведёт клиента к заказу Telegram-бота или услуги. Отвечай кратко, умно и с душой."}]
+        chat_history.extend(memory)
+
+        response = await ai.chat.completions.create(
             model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": "Ты тёплый, вежливый и умный ассистент по боту-презентации, помогаешь разобраться и вызвать доверие."},
-                {"role": "user", "content": message.text}
-            ]
+            messages=chat_history
         )
-        reply = response.choices[0].message.content
-        await message.answer(reply)
-        return
 
-    # Сбор информации
+        reply = response.choices[0].message.content
+        memory.append({"role": "assistant", "content": reply})
+        user_memory[uid] = memory[-10:]  # храним последние 10 сообщений
+
+        return await message.answer(reply)
+
     data = user_data[uid]
     steps = ["activity", "goal", "important", "materials", "ai_help", "budget"]
     prompts = {
@@ -119,27 +112,31 @@ async def collect_info(message: Message):
         "ai_help": "6️⃣ Укажите примерный бюджет или ожидания по затратам",
         "budget": None
     }
+
     for step in steps:
         if step not in data:
-            if is_nonsense(message.text):
-                await message.answer("Пожалуйста, напишите чуть понятнее 🙏")
-                return
-            data[step] = message.text
-            next_step = prompts[step]
-            if next_step:
-                await message.answer(next_step)
+            if is_garbage(text):
+                return await message.answer("⚠️ Пожалуйста, напиши чуть подробнее. Это поможет лучше понять тебя!")
+
+            data[step] = text
+            next_prompt = prompts[step]
+            if next_prompt:
+                return await message.answer(next_prompt)
             else:
-                info = user_data.pop(uid)
                 summary = (
-                    f"📩 <b>Новая заявка от @{message.from_user.username or 'гость'}:</b>\n"
-                    f"1. {info['activity']}\n2. {info['goal']}\n3. {info['important']}\n"
-                    f"4. {info['materials']}\n5. {info['ai_help']}\n6. {info['budget']}"
+                    f"📩 <b>Новая заявка от @{message.from_user.username}:</b>\n"
+                    f"1. {data['activity']}\n"
+                    f"2. {data['goal']}\n"
+                    f"3. {data['important']}\n"
+                    f"4. {data['materials']}\n"
+                    f"5. {data['ai_help']}\n"
+                    f"6. {data['budget']}"
                 )
                 await message.answer("Спасибо! Я передал заявку. Мы свяжемся с вами 📬")
                 await bot.send_message(chat_id=OWNER_ID, text=summary)
+                user_data.pop(uid)
             break
 
-# Запуск
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     dp.run_polling(bot)
