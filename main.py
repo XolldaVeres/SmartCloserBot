@@ -8,7 +8,7 @@ from aiogram import F
 from aiogram.utils.markdown import hbold
 from aiogram.filters import CommandStart
 from dotenv import load_dotenv
-from openai import OpenAI
+import openai
 
 load_dotenv()
 
@@ -20,11 +20,11 @@ if OWNER_ID is None:
     raise ValueError("Переменная окружения OWNER_ID не установлена")
 OWNER_ID = int(OWNER_ID)
 
+openai.api_key = OPENAI_API_KEY
+
 logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher()
-
-client = OpenAI(api_key=OPENAI_API_KEY)
 
 PROMPT = (
     "Ты — умный Telegram-бот-презентатор, который помогает клиенту просто и понятно оформить заявку.\n"
@@ -32,10 +32,10 @@ PROMPT = (
     "Задавай вопросы последовательно, кратко, не пиши лишнего.\n"
     "Не пиши 'здравствуйте' несколько раз. Работай как ассистент.\n"
     "1. Спроси, чем занимается клиент и есть ли ссылка на сайт/страницу.\n"
-    "2. Спроси, что должен уметь бот (например, отвечать, собирать заявки, вести рассылку).\n"
+    "2. Спроси, что должен уметь бот (отвечать, собирать заявки, вести рассылку).\n"
     "3. Спроси, что важно для бизнеса (контакт, доверие, скорость и т.д.).\n"
-    "4. Собери медиа материалы: фото, видео, текст.\n"
-    "5. Если нужно, напиши как ИИ-ассистент, и что он должен знать.\n"
+    "4. Собери медиа: фото, видео, текст.\n"
+    "5. Если нужен ИИ-ассистент, спроси что он должен знать.\n"
     "6. Спроси примерный бюджет.\n"
     "Когда клиент всё ответит — отправь краткое резюме владельцу (OWNER_ID), как заявку.\n"
     "Не усложняй. Будь уверенным, вежливым и понятным."
@@ -79,7 +79,6 @@ async def handle_message(message: Message):
 
 if __name__ == "__main__":
     import asyncio
-    from aiogram import executor
 
     async def main():
         await dp.start_polling(bot)
