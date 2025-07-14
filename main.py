@@ -1,87 +1,86 @@
+import logging
 import os
-import asyncio
 from aiogram import Bot, Dispatcher, types
-from aiogram.types import InputFile
 from aiogram.enums import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.filters import CommandStart
+from aiogram.types import Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram import F
+from aiogram.utils.markdown import hbold
+from aiogram.filters import CommandStart
+from dotenv import load_dotenv
+from openai import OpenAI
+
+load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
-OWNER_ID = int(os.getenv("OWNER_ID") or 0)  # Без ошибки, если переменная пуста
+OWNER_ID = os.getenv("OWNER_ID")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
+if OWNER_ID is None:
+    raise ValueError("Переменная окружения OWNER_ID не установлена")
+OWNER_ID = int(OWNER_ID)
+
+logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher(storage=MemoryStorage())
+dp = Dispatcher()
 
-info_data = {}
+client = OpenAI(api_key=OPENAI_API_KEY)
+
+PROMPT = (
+    "Ты — умный Telegram-бот-презентатор, который помогает клиенту просто и понятно оформить заявку.\n"
+    "Собери у клиента всё, что нужно, чтобы создать для него Telegram-бота.\n"
+    "Задавай вопросы последовательно, кратко, не пиши лишнего.\n"
+    "Не пиши 'здравствуйте' несколько раз. Работай как ассистент.\n"
+    "1. Спроси, чем занимается клиент и есть ли ссылка на сайт/страницу.\n"
+    "2. Спроси, что должен уметь бот (например, отвечать, собирать заявки, вести рассылку).\n"
+    "3. Спроси, что важно для бизнеса (контакт, доверие, скорость и т.д.).\n"
+    "4. Собери медиа материалы: фото, видео, текст.\n"
+    "5. Если нужно, напиши как ИИ-ассистент, и что он должен знать.\n"
+    "6. Спроси примерный бюджет.\n"
+    "Когда клиент всё ответит — отправь краткое резюме владельцу (OWNER_ID), как заявку.\n"
+    "Не усложняй. Будь уверенным, вежливым и понятным."
+)
 
 start_text = """
 👋 Привет! Я — бот-презентация. Помогу тебе собрать заявку на Telegram-бота.
 
 Отвечай по шагам — и я всё сам оформлю.
 Если не знаешь, что написать — я подскажу! 🧠
-Напиши <b>готов</b>, чтобы начать.
+Напиши <b>готово</b>, чтобы начать.
 """
 
 @dp.message(CommandStart())
-async def start_cmd(message: types.Message):
+async def cmd_start(message: Message):
     await message.answer(start_text)
 
-@dp.message(F.text.lower() == "готов")
-async def ask_business(message: types.Message):
-    info_data[message.from_user.id] = {}
-    await message.answer("1️⃣ Напиши, чем ты занимаешься или что за проект? (Можно с сайтом)")
-
-@dp.message(lambda msg: msg.from_user.id in info_data and "business" not in info_data[msg.from_user.id])
-async def ask_goal(message: types.Message):
-    info_data[message.from_user.id]["business"] = message.text
-    await message.answer("2️⃣ Какая цель бота? Например: продавать, собирать заявки, отвечать за меня, презентовать...")
-
-@dp.message(lambda msg: msg.from_user.id in info_data and "goal" not in info_data[msg.from_user.id])
-async def ask_details(message: types.Message):
-    info_data[message.from_user.id]["goal"] = message.text
-    await message.answer("3️⃣ Что важно учесть: расписание, контакты, стиль общения, примеры?")
-
-@dp.message(lambda msg: msg.from_user.id in info_data and "details" not in info_data[msg.from_user.id])
-async def ask_media(message: types.Message):
-    info_data[message.from_user.id]["details"] = message.text
-    await message.answer("4️⃣ Хочешь прикрепить фото или видео? Просто пришли их сюда.")
-
-@dp.message(F.photo | F.video)
-async def collect_media(message: types.Message):
-    info_data[message.from_user.id].setdefault("media", []).append(message)
-    await message.answer("Добавил! Можешь ещё или напиши <b>готово</b>.")
-
 @dp.message(F.text.lower() == "готово")
-async def finish_and_send(message: types.Message):
-    data = info_data.get(message.from_user.id, {})
-    if not data:
-        await message.answer("Ты ещё не начинал. Напиши <b>готов</b>.")
-        return
+async def handle_ready(message: Message):
+    await message.answer("Отлично! Напиши, чем ты занимаешься и для чего нужен бот 💬")
 
-    result = f"<b>Новая заявка от @{message.from_user.username}:</b>\n\n"
-    result += f"📌 Проект: {data.get('business', '-') }\n"
-    result += f"🎯 Цель: {data.get('goal', '-') }\n"
-    result += f"📝 Детали: {data.get('details', '-') }\n"
+chat_states = {}
 
-    await bot.send_message(chat_id=OWNER_ID, text=result)
+@dp.message()
+async def handle_message(message: Message):
+    user_id = message.from_user.id
+    text = message.text
 
-    media = data.get("media")
-    if media:
-        album = []
-        for item in media:
-            if item.photo:
-                album.append(types.InputMediaPhoto(media=item.photo[-1].file_id))
-            elif item.video:
-                album.append(types.InputMediaVideo(media=item.video.file_id))
-        if album:
-            await bot.send_media_group(chat_id=OWNER_ID, media=album)
+    if user_id not in chat_states:
+        chat_states[user_id] = []
 
-    await message.answer("Спасибо! Я всё передал. 🧠")
-    info_data.pop(message.from_user.id, None)
+    chat_states[user_id].append(text)
 
+    if len(chat_states[user_id]) >= 6:
+        summary = "\n".join([f"{i+1}. {msg}" for i, msg in enumerate(chat_states[user_id])])
+        await bot.send_message(OWNER_ID, f"📩 Новая заявка от @{message.from_user.username or user_id}:\n{summary}")
+        await message.answer("Спасибо! Я передал заявку. Мы свяжемся с тобой 💌")
+        del chat_states[user_id]
+    else:
+        await message.answer("Отлично, пиши дальше ⤵️")
 
-if __name__ == '__main__':
+if __name__ == "__main__":
+    import asyncio
+    from aiogram import executor
+
     async def main():
         await dp.start_polling(bot)
 
