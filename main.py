@@ -28,7 +28,7 @@ keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="🙌 Почему со мной легко", callback_data="trust")],
     [InlineKeyboardButton(text="❓ Есть вопрос — задай", callback_data="ask")],
     [InlineKeyboardButton(text="📸 Примеры фото", callback_data="photos")],
-    [InlineKeyboardButton(text="✉️ Хочу такого же", url="https://t.me/your_username")]  # ← поменяй на свой username
+    [InlineKeyboardButton(text="✉️ Хочу такого же", url="https://t.me/CVmorion")]  # ← поменяй на свой username
 ])
 
 @router.message(F.text == "/start")
