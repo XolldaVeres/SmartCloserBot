@@ -9,11 +9,11 @@ from aiogram.contrib.fsm_storage.memory import MemoryStorage
 import openai
 
 # --- Переменные окружения ---
-TOKEN = os.getenv("TOKEN")  # Telegram Bot Token
+TOKEN = os.getenv("TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 OWNER_ID = os.getenv("OWNER_ID")
 
-# --- OpenAI настройка ---
+# --- Настройка OpenAI (пока не используется, но готово) ---
 openai.api_key = OPENAI_API_KEY
 
 # --- Настройка Telegram бота ---
@@ -38,13 +38,19 @@ start_kb.add(
 # --- Команда /start ---
 @dp.message_handler(commands=['start'])
 async def start(message: types.Message):
-    await message.answer(
-        "<b>🤖 Приветствую вас, сэр. Я Элиан — ваш Telegram-ассистент с характером и заботой 💎</b>\n\n"
-        "✨ Чем могу быть полезна:\n"
-        "✅ Презентую ваши услуги 24/7\n"
-        "✅ Собираю заявки и экономлю время\n"
-        "✅ Слушаю и реагирую без капли усталости\n\n"
-        "<i>Нажмите кнопку ниже, и я позабочусь обо всём 🧠</i>",
+    photo_url = "https://chat.openai.com/c/6876886ff86481919a286870ee24320f/10fddca1-7d2e-4337-8209-3b1ed4669a16"
+    await bot.send_photo(
+        chat_id=message.chat.id,
+        photo=photo_url,
+        caption=(
+            "<b>🤖 Приветствую вас, сэр. Я Элиан — ваш Telegram-ассистент с характером и заботой 💼</b>\n\n"
+            "✨ Чем могу быть полезна:\n"
+            "✅ Презентую ваши услуги 24/7\n"
+            "✅ Собираю заявки и экономлю время\n"
+            "✅ Слушаю и реагирую без капли усталости\n\n"
+            "<i>Нажмите кнопку ниже, и я позабочусь обо всём 🧠</i>"
+        ),
+        parse_mode="HTML",
         reply_markup=start_kb
     )
 
@@ -84,7 +90,7 @@ async def process_question(message: types.Message, state: FSMContext):
     )
     await state.finish()
 
-# --- Открытый вопрос ---
+# --- Вопрос вручную ---
 @dp.callback_query_handler(lambda c: c.data == 'ask')
 async def ask_handler(callback_query: types.CallbackQuery):
     await callback_query.message.answer("✍️ Напишите ваш вопрос, я постараюсь на него ответить (или передать разработчику).")
@@ -98,10 +104,10 @@ async def cases_handler(callback_query: types.CallbackQuery):
         "• Автоответчик с интеграцией\n\n"
         "Хотите такой же? Жду вашей заявки 💼")
 
-# --- Ответ по умолчанию ---
+# --- Обработка текста вне сценария ---
 @dp.message_handler()
 async def fallback(message: types.Message):
-    await message.answer("🤖 Прости, сэр. Я понимаю только команды с кнопок. Напиши /start, чтобы мы начали заново.")
+    await message.answer("🤖 Простите, сэр. Я понимаю только команды с кнопок. Напишите /start, чтобы мы начали заново. Ваша Элиан 🦋")
 
 # --- Запуск бота ---
 if __name__ == '__main__':
