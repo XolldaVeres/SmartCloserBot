@@ -1,4 +1,4 @@
 aiogram==3.4.1
-python-dotenv==1.0.1
+openai
+python-dotenv
 aiohttp
-openai==0.28
