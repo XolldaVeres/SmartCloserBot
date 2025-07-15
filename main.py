@@ -1,102 +1,80 @@
+import logging
 import os
 from aiogram import Bot, Dispatcher, types
-from aiogram.enums import ParseMode, DefaultBotProperties
-from aiogram.types import InputFile, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.enums import ParseMode
+from aiogram.client.default import DefaultBotProperties
+from aiogram.types import FSInputFile
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import StatesGroup, State
-from aiogram import executor
+from aiogram import F
+from aiogram.filters import CommandStart
+from aiogram import Router
+from aiogram.types import Message, CallbackQuery
 from dotenv import load_dotenv
 
 load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = os.getenv("OWNER_ID")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
-bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+router = Router()
+dp.include_router(router)
 
-# Клавиатура
-menu = ReplyKeyboardMarkup(
-    keyboard=[
-        [KeyboardButton(text="📌 Частые вопросы")],
-        [KeyboardButton(text="📥 Оставить заявку")],
-        [KeyboardButton(text="❓ Задать вопрос")],
-        [KeyboardButton(text="🌟 Отзывы"), KeyboardButton(text="📸 Фото")],
-        [KeyboardButton(text="📇 Контакты")],
-    ],
-    resize_keyboard=True
-)
+keyboard = InlineKeyboardBuilder()
+keyboard.button(text="📌 Частые вопросы", callback_data="faq")
+keyboard.button(text="📬 Оставить заявку", callback_data="submit")
+keyboard.button(text="❓ Задать вопрос", callback_data="question")
+keyboard.button(text="📝 Отзывы", callback_data="reviews")
+keyboard.button(text="🖼 Фото", callback_data="photos")
+keyboard.button(text="📞 Контакты", callback_data="contacts")
+keyboard.adjust(2)
 
-# Состояния
-class Form(StatesGroup):
-    name = State()
-    question = State()
-
-@dp.message_handler(commands=["start"])
-async def start(message: types.Message):
-    photo = InputFile("images/photo2.jpg")
-    await bot.send_photo(
-        message.chat.id,
-        photo=photo,
-        caption=(
-            f"<b>Здравствуйте, {message.from_user.first_name} 🌷</b>\n"
-            "Я — <b>Элиан</b>, ваша персональная Telegram-ассистентка 🤖\n\n"
-            "✨ Что я умею:\n"
-            "• Представлять услуги красиво\n"
-            "• Отвечать клиентам 24/7\n"
-            "• Собирать заявки по шаблону\n"
-            "• Вести себя с уважением и теплотой\n\n"
-            "Выберите, что вам нужно 👇"
-        ),
-        reply_markup=menu
+@router.message(CommandStart())
+async def start_handler(message: Message):
+    user_first_name = message.from_user.first_name
+    photo_path = "images/photo2.jpg"
+    photo = FSInputFile(photo_path)
+    text = (
+        f"<b>Приветствую вас, {user_first_name} 🌹</b>\n\n"
+        "Я — <i>Элиан</i>, Telegram-ассистент нового поколения:\n"
+        "• Отвечаю на вас 24/7 🕰\n"
+        "• Представляю ваши услуги <b>красиво и уверенно</b> 😌\n"
+        "• Собираю заявки по шаблону 📝\n"
+        "• Веду диалог как профессионал 💼\n\n"
+        "🔥 Подхожу для продаж, консультаций и автоматизации общения."
     )
+    await message.answer_photo(photo, caption=text, reply_markup=keyboard.as_markup())
 
-@dp.message_handler(lambda msg: msg.text == "📌 Частые вопросы")
-async def faq(msg: types.Message):
-    await msg.answer("📌 Вопросы, которые часто задают:\n— Сколько стоит бот?\n— За сколько времени готов?\n— Что входит в разработку?")
+@router.callback_query(F.data == "faq")
+async def faq_handler(callback: CallbackQuery):
+    await callback.message.answer("Задаваемые вопросы пока не загружены 🌙")
 
-@dp.message_handler(lambda msg: msg.text == "📸 Фото")
-async def photos(msg: types.Message):
-    await bot.send_photo(msg.chat.id, InputFile("images/photo2.jpg"), caption="Вот я — Элиан 😌")
+@router.callback_query(F.data == "submit")
+async def submit_handler(callback: CallbackQuery):
+    await callback.message.answer("📬 Пожалуйста, опишите вашу задачу или услугу. Я всё передам, сэр.")
 
-@dp.message_handler(lambda msg: msg.text == "📇 Контакты")
-async def contacts(msg: types.Message):
-    await msg.answer("📞 Связь с разработчиком: @santafecode")
+@router.callback_query(F.data == "question")
+async def question_handler(callback: CallbackQuery):
+    await callback.message.answer("❓ Напишите ваш вопрос — я с удовольствием отвечу.")
 
-@dp.message_handler(lambda msg: msg.text == "❓ Задать вопрос")
-async def ask_question(msg: types.Message):
-    await msg.answer("Задайте ваш вопрос — я вас внимательно слушаю 💬")
+@router.callback_query(F.data == "reviews")
+async def reviews_handler(callback: CallbackQuery):
+    await callback.message.answer("📝 Отзывы пока на модерации. Но поверьте, они горячие 💬")
 
-@dp.message_handler(lambda msg: msg.text == "🌟 Отзывы")
-async def reviews(msg: types.Message):
-    await msg.answer("Скоро появятся свежие отзывы 🌟")
+@router.callback_query(F.data == "photos")
+async def photos_handler(callback: CallbackQuery):
+    await callback.message.answer("📷 Визуальная часть скоро появится. Элиан ещё примеряет лучшие образы 💄")
 
-@dp.message_handler(lambda msg: msg.text == "📥 Оставить заявку")
-async def start_request(msg: types.Message, state: FSMContext):
-    await state.set_state(Form.name)
-    await msg.answer("📝 Напишите, пожалуйста, как вас зовут:")
+@router.callback_query(F.data == "contacts")
+async def contacts_handler(callback: CallbackQuery):
+    await callback.message.answer("📞 Напишите <b>сюда</b>, и мы свяжемся с вами в ближайшее время.")
 
-@dp.message_handler(state=Form.name)
-async def process_name(msg: types.Message, state: FSMContext):
-    await state.update_data(name=msg.text)
-    await state.set_state(Form.question)
-    await msg.answer("✨ А теперь опишите, что вы хотите автоматизировать или создать:")
-
-@dp.message_handler(state=Form.question)
-async def process_question(msg: types.Message, state: FSMContext):
-    data = await state.get_data()
-    await bot.send_message(
-        OWNER_ID,
-        f"📥 Новая заявка от {data['name']}:\n{msg.text}"
-    )
-    await msg.answer("Спасибо, ваша заявка отправлена. Разработчик скоро свяжется 💌")
-    await state.clear()
-
-@dp.message_handler()
-async def fallback(msg: types.Message):
-    await msg.answer("Выберите, пожалуйста, пункт из меню 👇 Или напишите подробнее ✨")
+async def main():
+    logging.basicConfig(level=logging.INFO)
+    await dp.start_polling(bot)
 
 if __name__ == "__main__":
-    executor.start_polling(dp, skip_updates=True)
+    import asyncio
+    asyncio.run(main())
