@@ -1,131 +1,152 @@
 import os
 import logging
-import openai
-from aiogram import Bot, Dispatcher, F, Router
-from aiogram.types import Message, FSInputFile, CallbackQuery, InputMediaPhoto
+import re
+from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputFile
+from aiogram.filters import CommandStart
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from aiogram.utils.media_group import MediaGroupBuilder
-from aiogram.client.default import DefaultBotProperties
-from dotenv import load_dotenv
 
-load_dotenv()
+BOT_TOKEN = os.getenv("TOKEN")
+OWNER_ID = int(os.getenv("OWNER_ID"))
 
-TOKEN = os.getenv("TOKEN")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-
-bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+bot = Bot(token=BOT_TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
-router = Router()
-dp.include_router(router)
 
-openai.api_key = OPENAI_API_KEY
+# 🧠 Состояния заявки
+class RequestForm(StatesGroup):
+    name = State()
+    business = State()
+    goal = State()
+    audience = State()
+    functions = State()
+    budget = State()
 
-keyboard = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text="🧠 Что умеет бот", callback_data="features")],
-    [InlineKeyboardButton(text="💼 Услуги и цены", callback_data="services")],
-    [InlineKeyboardButton(text="🙌 Почему со мной легко", callback_data="trust")],
-    [InlineKeyboardButton(text="❓ Есть вопрос — задай", callback_data="ask")],
-    [InlineKeyboardButton(text="📸 Примеры фото", callback_data="photos")],
-    [InlineKeyboardButton(text="✉️ Хочу такого же", url="https://t.me/CVmorion")]  # ← поменяй на свой username
-])
+def is_gibberish(text: str) -> bool:
+    text = text.strip().lower()
+    if not re.search(r'[а-яa-z]', text):
+        return True
+    if len(text) < 2 or re.fullmatch(r'[^\w\s]+', text):
+        return True
+    bad_samples = ["цук", "йцук", "sdf", "dfg", "ааа", "ффф", "test", "тест", "123", "dfgh", "ывы", "ава", "qwe"]
+    return text in bad_samples
 
-@router.message(F.text == "/start")
-async def start_handler(message: Message):
-    photo_path = "images/photo1.jpg"
-    if os.path.exists(photo_path):
-        await message.answer_photo(
-            photo=FSInputFile(photo_path),
-            caption=(
-                "🤖 <b>Привет! Я — SmartCloserBot</b>\n\n"
-                "Я не просто бот. Я — твой ассистент, продавец и презентация в одном.\n"
-                "Готов показать, как Telegram-бот может работать за тебя:\n\n"
-                "• Отвечать клиентам 24/7\n"
-                "• Продавать без усилий\n"
-                "• Делать рассылки, презентации, принимать заявки\n\n"
-                "Ты занят бизнесом — я занят клиентом 🤝\n"
-                "📍 Жми на кнопки и посмотри сам 👇"
-            ),
-            reply_markup=keyboard
-        )
-    else:
-        await message.answer("📸 Стартовое фото не найдено. Пожалуйста, добавь файл в папку images/photo1.jpg.")
+def get_main_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🧠 Услуги и цены", callback_data="show_prices")],
+        [InlineKeyboardButton(text="📍 Где применяется", callback_data="show_usage")],
+        [InlineKeyboardButton(text="🗣 Просто пообщаться", callback_data="just_chat")],
+        [InlineKeyboardButton(text="📩 Оставить заявку", callback_data="leave_request")],
+        [InlineKeyboardButton(text="✉️ Написать разработчику", url="https://t.me/CVmorion")]
+    ])
 
-@router.callback_query(F.data == "features")
-async def features(callback: CallbackQuery):
-    await callback.message.answer(
-        "⚙️ <b>Что умеет такой бот:</b>\n"
-        "• 💬 Автоответы на вопросы\n"
-        "• 🧠 ИИ-ассистент 24/7\n"
-        "• 🔥 Продаёт без продавца\n"
-        "• 📸 Показывает фото/товар\n"
-        "• 📦 Принимает заявки\n"
-        "• 📣 Делает рассылки\n"
-        "• 🎯 Всё настраивается под бизнес"
+@dp.message(CommandStart())
+async def cmd_start(message: Message):
+    caption = (
+        "👋 <b>Привет! Я SmartCloser 🤖</b>\n\n"
+        "Создаю умных Telegram-ботов, которые:\n"
+        "🧲 Продают и отвечают 24/7\n"
+        "🌟 Развлекают и помогают клиентам\n"
+        "⚙️ Автоматизируют заявки и консультации\n"
+        "📈 Увеличивают вовлечённость и продажи\n\n"
+        "👇 Выбери, что тебе интересно:"
+    )
+    photo = InputFile("images/photo1.jpg")
+    await message.answer_photo(photo=photo, caption=caption, reply_markup=get_main_keyboard())
+
+@dp.callback_query(F.data == "show_prices")
+async def show_prices(callback_query: CallbackQuery):
+    text = (
+        "💰 <b>Цены и услуги:</b>\n\n"
+        "🤖 Бот-презентация — от <b>5 000 ₽</b>\n"
+        "🧠 Бот с ИИ-ассистентом — от <b>10 000 ₽</b>\n"
+        "📬 Сбор заявок, рассылка — от <b>15 000 ₽</b>\n"
+        "🧩 Индивидуально под ключ — от <b>30 000 ₽</b>\n\n"
+        "🔹 Всё обсуждаемо — просто напиши!"
+    )
+    await callback_query.message.answer(text)
+
+@dp.callback_query(F.data == "show_usage")
+async def show_usage(callback_query: CallbackQuery):
+    text = (
+        "📍 <b>Боты подходят для:</b>\n\n"
+        "🛍 Продаж и онлайн-заявок\n"
+        "🎓 Обучающих воронок и курсов\n"
+        "📢 Презентации продуктов и услуг\n"
+        "🤖 Автоответов в группах\n"
+        "🎯 Консультаций и поддержки клиентов"
+    )
+    await callback_query.message.answer(text)
+
+@dp.callback_query(F.data == "just_chat")
+async def just_chat(callback_query: CallbackQuery):
+    await callback_query.message.answer("💬 Напиши любой вопрос — я постараюсь ответить по делу и по-дружески!")
+
+@dp.callback_query(F.data == "leave_request")
+async def leave_request(callback_query: CallbackQuery, state: FSMContext):
+    await callback_query.message.answer("✍️ Как тебя зовут?")
+    await state.set_state(RequestForm.name)
+
+@dp.message(RequestForm.name)
+async def request_name(message: Message, state: FSMContext):
+    await state.update_data(name=message.text)
+    await message.answer("🏢 Чем ты занимаешься или в какой сфере работаешь?")
+    await state.set_state(RequestForm.business)
+
+@dp.message(RequestForm.business)
+async def request_business(message: Message, state: FSMContext):
+    await state.update_data(business=message.text)
+    await message.answer("🎯 Какая главная цель бота?")
+    await state.set_state(RequestForm.goal)
+
+@dp.message(RequestForm.goal)
+async def request_goal(message: Message, state: FSMContext):
+    await state.update_data(goal=message.text)
+    await message.answer("👥 Кто твоя аудитория?")
+    await state.set_state(RequestForm.audience)
+
+@dp.message(RequestForm.audience)
+async def request_audience(message: Message, state: FSMContext):
+    await state.update_data(audience=message.text)
+    await message.answer("⚙️ Какие функции ты хочешь видеть в боте?")
+    await state.set_state(RequestForm.functions)
+
+@dp.message(RequestForm.functions)
+async def request_functions(message: Message, state: FSMContext):
+    await state.update_data(functions=message.text)
+    await message.answer("💸 Примерный бюджет или диапазон?")
+    await state.set_state(RequestForm.budget)
+
+@dp.message(RequestForm.budget)
+async def request_budget(message: Message, state: FSMContext):
+    await state.update_data(budget=message.text)
+    data = await state.get_data()
+
+    summary = (
+        f"📩 <b>Новая заявка от @{message.from_user.username or 'без username'}:</b>\n\n"
+        f"👤 Имя: {data['name']}\n"
+        f"🏢 Сфера: {data['business']}\n"
+        f"🎯 Цель: {data['goal']}\n"
+        f"👥 Аудитория: {data['audience']}\n"
+        f"⚙️ Функции: {data['functions']}\n"
+        f"💸 Бюджет: {data['budget']}"
     )
 
-@router.callback_query(F.data == "services")
-async def services(callback: CallbackQuery):
-    await callback.message.answer(
-        "💼 <b>Мои услуги:</b>\n\n"
-        "🔹 Бот-презентация — от 5 000 ₽\n"
-        "🔹 Бот-ассистент с ИИ — от 10 000 ₽\n"
-        "🔹 Бот-продажник / автоворонка — от 10 000 ₽\n"
-        "🔹 Бот-рассылка + автоворонка — от 15 000 ₽\n\n"
-        "✨ Всё под ключ, заботливо, с сопровождением. Ты просто получаешь готовый результат."
-    )
+    await bot.send_message(chat_id=OWNER_ID, text=summary)
+    await message.answer("✅ Спасибо! Я передал заявку разработчику. Он скоро свяжется с тобой 🙌")
+    await state.clear()
 
-@router.callback_query(F.data == "trust")
-async def trust(callback: CallbackQuery):
-    await callback.message.answer(
-        "🙌 <b>Почему со мной легко работать:</b>\n\n"
-        "✅ Без шаблонов — каждый бот как личный проект\n"
-        "✅ Говорю по-человечески, а не только кодом\n"
-        "✅ Всегда на связи — даже после запуска\n"
-        "✅ Думаю не только про бота, но и про твой результат\n\n"
-        "📬 Если финансы ограничены — напиши. Иногда я могу помочь по-дружески 🤝"
-    )
-
-@router.callback_query(F.data == "photos")
-async def photos(callback: CallbackQuery):
-    media = MediaGroupBuilder()
-    found = False
-    for i in range(1, 10):
-        path = f"images/photo{i}.jpg"
-        if os.path.exists(path):
-            media.add(type="photo", media=FSInputFile(path))
-            found = True
-    if found:
-        await callback.message.answer_media_group(media.build())
-    else:
-        await callback.message.answer("❌ Фото не найдены. Добавь изображения в папку images/")
-
-@router.callback_query(F.data == "ask")
-async def ask_ai(callback: CallbackQuery):
-    await callback.message.answer("🧠 Напиши свой вопрос — я (ИИ) всё объясню просто и по делу!")
-
-@router.message()
-async def gpt_answer(message: Message):
-    try:
-        response = openai.ChatCompletion.create(
-            model="gpt-4",
-            messages=[
-                {"role": "system", "content": (
-                    "Ты — Telegram-бот-презентация. Отвечай красиво, уверенно, с заботой. "
-                    "Помоги клиенту понять, зачем ему бот, как он помогает, и веди к покупке без давления."
-                )},
-                {"role": "user", "content": message.text}
-            ],
-            temperature=0.7,
-            max_tokens=500
-        )
-        await message.answer(response.choices[0].message.content.strip())
-    except Exception:
-        await message.answer("⚠️ ИИ временно недоступен. Попробуй чуть позже.")
+@dp.message()
+async def fallback(message: Message):
+    if is_gibberish(message.text):
+        await message.answer("🤔 Кажется, это что-то непонятное. Попробуй иначе.")
+        return
+    await message.answer("💬 Я пока не такой умный — просто нажми кнопку или оставь заявку!")
 
 async def main():
-    await bot.delete_webhook(drop_pending_updates=True)  # Удаляем старый вебхук для безопасности
+    logging.basicConfig(level=logging.INFO)
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
