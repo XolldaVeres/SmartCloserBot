@@ -1,5 +1,4 @@
 import os
-import logging
 import openai
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.types import Message, FSInputFile, CallbackQuery, InputMediaPhoto
@@ -41,30 +40,29 @@ async def start_handler(message: Message):
         await message.answer_photo(
             photo=FSInputFile(photo_path),
             caption=(
-                "🤖 <b>Привет! Я — SmartCloserBot</b>\n\n"
-                "🚀 Я создан, чтобы продавать твои услуги и удивлять клиентов!\n\n"
-                "Я не просто бот. Я — твой ассистент, продавец и презентация в одном.\n"
-                "Готов показать, как Telegram-бот может работать за тебя:\n\n"
-                "• Отвечать клиентам 24/7\n"
-                "• Продавать без усилий\n"
-                "• Делать рассылки, презентации, принимать заявки\n\n"
-                "Ты занят бизнесом — я занят клиентом 🤝\n"
-                "📍 Жми на кнопки и посмотри сам 👇"
+                "🤖 <b>Я — Элиан</b>, твой Telegram-ассистент и продающий бот 💫\n\n"
+                "Я умею:\n"
+                "• 💬 Общаться с клиентами 24/7\n"
+                "• 🔥 Продавать за тебя\n"
+                "• ✉️ Принимать заявки, делать презентации\n"
+                "• 📣 Делать рассылки и вовлекать\n\n"
+                "Ты можешь расслабиться — я всё объясню клиенту вместо тебя 🧠\n"
+                "👇 Нажми кнопку, чтобы посмотреть, как я работаю:"
             ),
             reply_markup=keyboard
         )
     else:
-        await message.answer("📸 Стартовое фото не найдено. Пожалуйста, добавь файл в папку images/photo1.jpg.")
+        await message.answer("📸 Стартовое фото не найдено. Пожалуйста, добавь файл в images/photo1.jpg")
 
 @router.callback_query(F.data == "features")
 async def features(callback: CallbackQuery):
     await callback.message.answer(
         "⚙️ <b>Что умеет такой бот:</b>\n"
         "• 💬 Автоответы на вопросы\n"
-        "• 🧠 ИИ-ассистент 24/7\n"
+        "• 🧠 ИИ-ассистент 24/7 (Элиан)\n"
         "• 🔥 Продаёт без продавца\n"
         "• 📸 Показывает фото/товар\n"
-        "• 📦 Принимает заявки\n"
+        "• ✉️ Принимает заявки\n"
         "• 📣 Делает рассылки\n"
         "• 🎯 Всё настраивается под бизнес"
     )
@@ -72,23 +70,23 @@ async def features(callback: CallbackQuery):
 @router.callback_query(F.data == "services")
 async def services(callback: CallbackQuery):
     await callback.message.answer(
-        "💼 <b>Мои услуги:</b>\n\n"
+        "💼 <b>Услуги:</b>\n\n"
         "🔹 Бот-презентация — от 5 000 ₽\n"
         "🔹 Бот-ассистент с ИИ — от 10 000 ₽\n"
-        "🔹 Бот-продажник / автоворонка — от 10 000 ₽\n"
-        "🔹 Бот-рассылка + автоворонка — от 15 000 ₽\n\n"
-        "✨ Всё под ключ, заботливо, с сопровождением. Ты просто получаешь готовый результат."
+        "🔹 Бот-продажник / автоворонка — от 15 000 ₽\n"
+        "🔹 Бот-рассылка с анкетой — от 20 000 ₽\n\n"
+        "✨ Всё под ключ, просто и без лишних слов"
     )
 
 @router.callback_query(F.data == "trust")
 async def trust(callback: CallbackQuery):
     await callback.message.answer(
-        "🙌 <b>Почему со мной легко работать:</b>\n\n"
-        "✅ Без шаблонов — каждый бот как личный проект\n"
-        "✅ Говорю по-человечески, а не только кодом\n"
-        "✅ Всегда на связи — даже после запуска\n"
-        "✅ Думаю не только про бота, но и про твой результат\n\n"
-        "📬 Если финансы ограничены — напиши. Иногда я могу помочь по-дружески 🤝"
+        "🙌 <b>Почему мне доверяют:</b>\n\n"
+        "✅ Говорю по-человечески, не как бот\n"
+        "✅ Работаю стабильно 24/7\n"
+        "✅ Помогаю тебе экономить время\n"
+        "✅ Упакована красиво, как сайт — только проще\n"
+        "📌 Готова стать частью твоей команды"
     )
 
 @router.callback_query(F.data == "photos")
@@ -103,11 +101,11 @@ async def photos(callback: CallbackQuery):
     if found:
         await callback.message.answer_media_group(media.build())
     else:
-        await callback.message.answer("❌ Фото не найдены. Добавь изображения в папку images/")
+        await callback.message.answer("❌ Фото не найдены. Добавь их в папку images")
 
 @router.callback_query(F.data == "ask")
 async def ask_ai(callback: CallbackQuery):
-    await callback.message.answer("🧠 Напиши свой вопрос — я (ИИ) всё объясню просто и по делу!")
+    await callback.message.answer("🧠 Задай вопрос — Элиан ответит просто, по делу и с заботой.")
 
 @router.message()
 async def gpt_answer(message: Message):
@@ -116,8 +114,10 @@ async def gpt_answer(message: Message):
             model="gpt-4",
             messages=[
                 {"role": "system", "content": (
-                    "Ты — Telegram-бот-презентация. Отвечай красиво, уверенно, с заботой. "
-                    "Помоги клиенту понять, зачем ему бот, как он помогает, и веди к покупке без давления."
+                    "Ты — ИИ-девушка по имени Элиан. Ты работаешь как Telegram-бот-презентация, "
+                    "объясняешь услуги, подсказываешь клиенту, чем бот может быть полезен. "
+                    "Отвечай тепло, без 'здравствуйте', без воды, с заботой и уважением. "
+                    "Пиши уверенно, кратко, по делу, как ассистент-помощник бизнесмена."
                 )},
                 {"role": "user", "content": message.text}
             ],
@@ -126,15 +126,19 @@ async def gpt_answer(message: Message):
         )
         await message.answer(response.choices[0].message.content.strip())
     except Exception:
-        await message.answer("⚠️ ИИ временно недоступен. Попробуй чуть позже.")
+        await message.answer("⚠️ Сейчас не могу ответить. Попробуй позже.")
 
-# === Сбор заявки через диалог ===
+# FSM-заявка
 
 class Form(StatesGroup):
     name = State()
     goal = State()
     business = State()
-    budget = State()
+    deadline = State()
+    media = State()
+    link = State()
+    contact = State()
+    comment = State()
 
 @router.callback_query(F.data == "request")
 async def handle_request(call: CallbackQuery, state: FSMContext):
@@ -142,34 +146,68 @@ async def handle_request(call: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
 
 @router.message(Form.name)
-async def process_name(message: Message, state: FSMContext):
+async def form_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
-    await message.answer("🧠 Какую задачу должен решать бот?\nНапример: продавать, отвечать, делать рассылки...")
+    await message.answer("🎯 Какую задачу должен решать бот?\n\n💡 Например: продавать, консультировать, собирать заявки...")
     await state.set_state(Form.goal)
 
 @router.message(Form.goal)
-async def process_goal(message: Message, state: FSMContext):
+async def form_goal(message: Message, state: FSMContext):
     await state.update_data(goal=message.text)
-    await message.answer("🏢 Под какой бизнес?\nНапример: детский сад, салон красоты, магазин авто и т.д.")
+    await message.answer("🏢 Под какой бизнес бот нужен?\n\n💡 Например: детский сад, франшиза, авто, маркетинг...")
     await state.set_state(Form.business)
 
 @router.message(Form.business)
-async def process_business(message: Message, state: FSMContext):
+async def form_business(message: Message, state: FSMContext):
     await state.update_data(business=message.text)
-    await message.answer("💰 Какой бюджет или цена приемлема?\n(например: до 10 000 ₽, до 50 000 ₽ и т.д.)")
-    await state.set_state(Form.budget)
+    await message.answer("🕒 Когда нужен бот?\n\n💡 Например: срочно, в течение недели, не горит")
+    await state.set_state(Form.deadline)
 
-@router.message(Form.budget)
-async def process_budget(message: Message, state: FSMContext):
+@router.message(Form.deadline)
+async def form_deadline(message: Message, state: FSMContext):
+    await state.update_data(deadline=message.text)
+    await message.answer("📎 Хочешь прикрепить фото, видео или логотип? (необязательно)")
+    await state.set_state(Form.media)
+
+@router.message(Form.media, F.photo | F.video | F.document)
+async def form_media_upload(message: Message, state: FSMContext):
+    await state.update_data(media="📎 Файл(ы) получены")
+    await message.answer("🌐 Есть сайт, соцсети или канал? Укажи ссылку или напиши 'нет'")
+    await state.set_state(Form.link)
+
+@router.message(Form.media)
+async def form_media_skip(message: Message, state: FSMContext):
+    await state.update_data(media="⛔ Без вложений")
+    await message.answer("🌐 Есть сайт, соцсети или канал? Укажи ссылку или напиши 'нет'")
+    await state.set_state(Form.link)
+
+@router.message(Form.link)
+async def form_link(message: Message, state: FSMContext):
+    await state.update_data(link=message.text)
+    await message.answer("📞 Как с тобой связаться? (ник в телеге, номер, WhatsApp)")
+    await state.set_state(Form.contact)
+
+@router.message(Form.contact)
+async def form_contact(message: Message, state: FSMContext):
+    await state.update_data(contact=message.text)
+    await message.answer("✍️ Хочешь что-то добавить? Или напиши 'нет'")
+    await state.set_state(Form.comment)
+
+@router.message(Form.comment)
+async def form_comment(message: Message, state: FSMContext):
     data = await state.get_data()
-    await message.answer(
-        f"✅ Заявка получена!\n\n"
+    full = (
+        f"✅ <b>Новая заявка</b>\n\n"
         f"👤 Имя: {data['name']}\n"
-        f"🎯 Задача: {data['goal']}\n"
+        f"🎯 Цель: {data['goal']}\n"
         f"🏢 Бизнес: {data['business']}\n"
-        f"💰 Бюджет: {message.text}\n\n"
-        f"Мы скоро с тобой свяжемся 💬"
+        f"🕒 Срок: {data['deadline']}\n"
+        f"{data['media']}\n"
+        f"🌐 Ссылки: {data['link']}\n"
+        f"📞 Контакт: {data['contact']}\n"
+        f"📝 Комментарий: {message.text}"
     )
+    await message.answer(full)
     await state.clear()
 
 async def main():
