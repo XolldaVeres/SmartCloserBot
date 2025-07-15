@@ -1,94 +1,107 @@
 import logging
-import json
-from aiogram import Bot, Dispatcher, executor, types
-from aiogram.types import ParseMode, InputFile, ReplyKeyboardRemove
-from aiogram.dispatcher.filters import Text
 import os
-
-# Переменные окружения
+from aiogram import Bot, Dispatcher, types
+from aiogram.utils.executor import start_polling
+from aiogram.types import ParseMode, InputFile
+from aiogram.contrib.fsm_storage.memory import MemoryStorage
+from aiogram.dispatcher import FSMContext
+from aiogram.dispatcher.filters.state import State, StatesGroup
 from dotenv import load_dotenv
-load_dotenv()
 
+# Загрузка env переменных
+load_dotenv()
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = os.getenv("OWNER_ID")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher(bot)
+dp = Dispatcher(bot, storage=MemoryStorage())
 
-# Загрузка памяти
-try:
-    with open("memory.json", "r", encoding="utf-8") as file:
-        memory = json.load(file)
-except:
-    memory = {}
+class Form(StatesGroup):
+    name = State()
+    question = State()
 
-# Меню
+# Главное меню
 menu = types.ReplyKeyboardMarkup(resize_keyboard=True)
 menu.add("📍 Частые вопросы", "📝 Оставить заявку")
 menu.add("❓ Задать вопрос", "💬 Отзывы")
 menu.add("📸 Фото", "📞 Контакты")
 
-# /start
 @dp.message_handler(commands=['start'])
-async def start(message: types.Message):
+async def cmd_start(message: types.Message):
     photo = InputFile("images/photo2.jpg")
-    await bot.send_photo(message.chat.id, photo,
-                         caption="<b>SmartCloserBot</b>\n\n"
-                                 "<i>Telegram-ассистент нового поколения:</i>\n"
-                                 "— Отвечает за вас 24/7\n"
-                                 "— Представляет ваши услуги красиво\n"
-                                 "— Собирает заявки по шаблону\n"
-                                 "— Ведёт диалог как профессионал\n\n"
-                                 "🔥 Подходит для продаж, консультаций и автоматизации общения",
-                         reply_markup=menu)
+    await bot.send_photo(
+        message.chat.id,
+        photo=photo,
+        caption=(
+            "<b>Элиан — ваш Telegram-ассистент с характером и умом 💼🌟</b>\n\n"
+            "— Отвечаю за вас 24/7\n"
+            "— Презентую услуги красиво\n"
+            "— Собираю заявки по шаблону\n"
+            "— Веду диалог профессионально\n\n"
+            "🔥 Подходит для продаж, консультаций и автоматизации.")
+        ,
+        reply_markup=menu
+    )
 
-# FAQ
-@dp.message_handler(lambda message: message.text == "📍 Частые вопросы")
-async def faq(message: types.Message):
-    await message.answer("Частые вопросы:\n"
-                         "— Какие типы ботов вы делаете?\n"
-                         "— За сколько времени готово?\n"
-                         "— Сколько стоит?\n\n"
-                         "Если не нашли ответ — просто напишите мне ⤵️")
+@dp.message_handler(lambda msg: msg.text == "📍 Частые вопросы")
+async def faq(msg: types.Message):
+    await msg.answer(
+        "📍 <b>Частые вопросы:</b>\n"
+        "— Какие типы ботов вы создаёте?\n"
+        "— За сколько времени готово?\n"
+        "— Сколько стоит?\n\n"
+        "Напишите мне ⤵️"
+    )
 
-# Фото
-@dp.message_handler(lambda message: message.text == "📸 Фото")
-async def photo_gallery(message: types.Message):
+@dp.message_handler(lambda msg: msg.text == "📸 Фото")
+async def photos(msg: types.Message):
     photo = InputFile("images/photo1.jpg")
-    await bot.send_photo(message.chat.id, photo, caption="Ещё один взгляд на Элиан ✨")
+    await bot.send_photo(msg.chat.id, photo=photo, caption="✨ Взгляд на Элиан с другой стороны")
 
-# Оставить заявку
-@dp.message_handler(lambda message: message.text == "📝 Оставить заявку")
-async def leave_request(message: types.Message):
-    await message.answer("Сэр, укажите пожалуйста:\n"
-                         "1. Ваше имя\n"
-                         "2. Чем занимается ваш бизнес\n"
-                         "3. Что бы вы хотели автоматизировать\n\n"
-                         "Я, Элиан, передам это напрямую моему разработчику 💡")
+@dp.message_handler(lambda msg: msg.text == "📝 Оставить заявку")
+async def leave_request(msg: types.Message):
+    await Form.name.set()
+    await msg.answer(
+        "Укажите, пожалуйста:\n"
+        "1. Ваше имя\n"
+        "2. Чем занимается ваш бизнес\n"
+        "3. Что хотите автоматизировать\n\n"
+        "Я, Элиан, передам это разработчику 💡"
+    )
 
-# Отзывы
-@dp.message_handler(lambda message: message.text == "💬 Отзывы")
-async def reviews(message: types.Message):
-    await message.answer("📢 Реальные отзывы будут здесь скоро.\n"
-                         "Пока вы можете оставить свой ✍️")
+@dp.message_handler(state=Form.name)
+async def process_name(message: types.Message, state: FSMContext):
+    await state.update_data(name=message.text)
+    await Form.next()
+    await message.answer("Опишите вашу задачу подробней, сэр:")
 
-# Контакты
-@dp.message_handler(lambda message: message.text == "📞 Контакты")
-async def contacts(message: types.Message):
-    await message.answer("📨 Связаться с разработчиком: @santafecode")
+@dp.message_handler(state=Form.question)
+async def process_question(message: types.Message, state: FSMContext):
+    data = await state.get_data()
+    name = data['name']
+    question = message.text
+    text = f"📥 <b>Новая заявка</b>\nИмя: {name}\nЗадача: {question}"
+    await bot.send_message(chat_id=OWNER_ID, text=text)
+    await message.answer("Спасибо, сэр. Ваша заявка отправлена 💌")
+    await state.finish()
 
-# Ответы на любые текстовые сообщения
+@dp.message_handler(lambda msg: msg.text == "💬 Отзывы")
+async def reviews(msg: types.Message):
+    await msg.answer("Отзывы появятся скоро. А пока — оставьте свой ✍️")
+
+@dp.message_handler(lambda msg: msg.text == "❓ Задать вопрос")
+async def ask_question(msg: types.Message):
+    await msg.answer("Напишите ваш вопрос, сэр. Элиан ответит с теплотой 😊")
+
+@dp.message_handler(lambda msg: msg.text == "📞 Контакты")
+async def contacts(msg: types.Message):
+    await msg.answer("📨 Связь с разработчиком: @santafecode")
+
 @dp.message_handler()
-async def handle_all(message: types.Message):
-    user_id = str(message.from_user.id)
-    text = message.text.strip()
+async def fallback(msg: types.Message):
+    await msg.reply("Извините, сэр. Я понимаю только кнопки. Выберите нужную сверху 👆")
 
-    if text.lower() in ["привет", "здравствуйте", "хай"]:
-        await message.reply("Здравствуйте, сэр. Чем могу быть полезна? 😊")
-    else:
-        await message.answer("Спасибо за сообщение, сэр. Я передам это моему разработчику 💼")
-
-if __name__ == '__main__':
-    executor.start_polling(dp, skip_updates=True)
+if __name__ == "__main__":
+    start_polling(dp, skip_updates=True)
