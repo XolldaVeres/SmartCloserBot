@@ -1,20 +1,19 @@
 import logging
 import os
 from aiogram import Bot, Dispatcher, types
-from aiogram.utils.executor import start_polling
 from aiogram.types import ParseMode, InputFile
 from aiogram.contrib.fsm_storage.memory import MemoryStorage
 from aiogram.dispatcher import FSMContext
 from aiogram.dispatcher.filters.state import State, StatesGroup
 from dotenv import load_dotenv
 
-# Загрузка env переменных
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = os.getenv("OWNER_ID")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")  # оставляем, как ты просила
 
 logging.basicConfig(level=logging.INFO)
+
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(bot, storage=MemoryStorage())
 
@@ -22,7 +21,7 @@ class Form(StatesGroup):
     name = State()
     question = State()
 
-# Главное меню
+# Меню быстрых кнопок
 menu = types.ReplyKeyboardMarkup(resize_keyboard=True)
 menu.add("📍 Частые вопросы", "📝 Оставить заявку")
 menu.add("❓ Задать вопрос", "💬 Отзывы")
@@ -40,8 +39,8 @@ async def cmd_start(message: types.Message):
             "— Презентую услуги красиво\n"
             "— Собираю заявки по шаблону\n"
             "— Веду диалог профессионально\n\n"
-            "🔥 Подходит для продаж, консультаций и автоматизации.")
-        ,
+            "🔥 Подходит для продаж, консультаций и автоматизации."
+        ),
         reply_markup=menu
     )
 
@@ -57,8 +56,7 @@ async def faq(msg: types.Message):
 
 @dp.message_handler(lambda msg: msg.text == "📸 Фото")
 async def photos(msg: types.Message):
-    photo = InputFile("images/photo1.jpg")
-    await bot.send_photo(msg.chat.id, photo=photo, caption="✨ Взгляд на Элиан с другой стороны")
+    await msg.answer_photo(InputFile("images/photo1.jpg"), caption="✨ Взгляд на Элиан с другой стороны")
 
 @dp.message_handler(lambda msg: msg.text == "📝 Оставить заявку")
 async def leave_request(msg: types.Message):
@@ -75,21 +73,25 @@ async def leave_request(msg: types.Message):
 async def process_name(message: types.Message, state: FSMContext):
     await state.update_data(name=message.text)
     await Form.next()
-    await message.answer("Опишите вашу задачу подробней, сэр:")
+    await message.answer("Опишите вашу задачу подробнее, сэр:")
 
 @dp.message_handler(state=Form.question)
 async def process_question(message: types.Message, state: FSMContext):
     data = await state.get_data()
-    name = data['name']
-    question = message.text
-    text = f"📥 <b>Новая заявка</b>\nИмя: {name}\nЗадача: {question}"
-    await bot.send_message(chat_id=OWNER_ID, text=text)
+    await bot.send_message(
+        chat_id=OWNER_ID,
+        text=(
+            f"📥 <b>Новая заявка</b>\n"
+            f"Имя: {data['name']}\n"
+            f"Задача: {message.text}"
+        )
+    )
     await message.answer("Спасибо, сэр. Ваша заявка отправлена 💌")
     await state.finish()
 
 @dp.message_handler(lambda msg: msg.text == "💬 Отзывы")
 async def reviews(msg: types.Message):
-    await msg.answer("Отзывы появятся скоро. А пока — оставьте свой ✍️")
+    await msg.answer("Отзывы появятся скоро. А пока вы можете оставить свой ✍️")
 
 @dp.message_handler(lambda msg: msg.text == "❓ Задать вопрос")
 async def ask_question(msg: types.Message):
@@ -104,4 +106,4 @@ async def fallback(msg: types.Message):
     await msg.reply("Извините, сэр. Я понимаю только кнопки. Выберите нужную сверху 👆")
 
 if __name__ == "__main__":
-    start_polling(dp, skip_updates=True)
+    dp.start_polling(skip_updates=True)
