@@ -13,15 +13,15 @@ TOKEN = os.getenv("TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 OWNER_ID = os.getenv("OWNER_ID")
 
-# --- Настройка OpenAI (пока не используется, но готово) ---
+# --- Настройка OpenAI (в резерве, не используется) ---
 openai.api_key = OPENAI_API_KEY
 
-# --- Настройка Telegram бота ---
+# --- Telegram bot ---
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(bot, storage=MemoryStorage())
 logging.basicConfig(level=logging.INFO)
 
-# --- FSM состояния ---
+# --- FSM ---
 class Form(StatesGroup):
     name = State()
     question = State()
@@ -35,24 +35,24 @@ start_kb.add(
     InlineKeyboardButton(text="📄 Кейсы", callback_data="cases")
 )
 
-# --- Команда /start ---
+# --- /start ---
 @dp.message_handler(commands=['start'])
 async def start(message: types.Message):
-    photo_url = "https://chat.openai.com/c/6876886ff86481919a286870ee24320f/10fddca1-7d2e-4337-8209-3b1ed4669a16"
-    await bot.send_photo(
-        chat_id=message.chat.id,
-        photo=photo_url,
-        caption=(
-            "<b>🤖 Приветствую вас, сэр. Я Элиан — ваш Telegram-ассистент с характером и заботой 💼</b>\n\n"
-            "✨ Чем могу быть полезна:\n"
-            "✅ Презентую ваши услуги 24/7\n"
-            "✅ Собираю заявки и экономлю время\n"
-            "✅ Слушаю и реагирую без капли усталости\n\n"
-            "<i>Нажмите кнопку ниже, и я позабочусь обо всём 🧠</i>"
-        ),
-        parse_mode="HTML",
-        reply_markup=start_kb
-    )
+    with open("images/photo2.jpg", "rb") as photo:
+        await bot.send_photo(
+            chat_id=message.chat.id,
+            photo=photo,
+            caption=(
+                "<b>🤖 Приветствую вас, сэр. Я Элиан — ваш Telegram-ассистент с характером и заботой 💼</b>\n\n"
+                "✨ Чем могу быть полезна:\n"
+                "✅ Презентую ваши услуги 24/7\n"
+                "✅ Собираю заявки и экономлю время\n"
+                "✅ Слушаю и реагирую без капли усталости\n\n"
+                "<i>Нажмите кнопку ниже, и я позабочусь обо всём 🧠</i>"
+            ),
+            parse_mode="HTML",
+            reply_markup=start_kb
+        )
 
 # --- Частые вопросы ---
 @dp.callback_query_handler(lambda c: c.data == 'faq')
@@ -90,7 +90,7 @@ async def process_question(message: types.Message, state: FSMContext):
     )
     await state.finish()
 
-# --- Вопрос вручную ---
+# --- Задать вопрос ---
 @dp.callback_query_handler(lambda c: c.data == 'ask')
 async def ask_handler(callback_query: types.CallbackQuery):
     await callback_query.message.answer("✍️ Напишите ваш вопрос, я постараюсь на него ответить (или передать разработчику).")
@@ -98,17 +98,19 @@ async def ask_handler(callback_query: types.CallbackQuery):
 # --- Кейсы ---
 @dp.callback_query_handler(lambda c: c.data == 'cases')
 async def cases_handler(callback_query: types.CallbackQuery):
-    await callback_query.message.answer("📂 <b>Примеры проектов:</b>\n"
+    await callback_query.message.answer(
+        "📂 <b>Примеры проектов:</b>\n"
         "• Telegram-бот для заявок\n"
         "• Ассистент для бизнеса\n"
         "• Автоответчик с интеграцией\n\n"
-        "Хотите такой же? Жду вашей заявки 💼")
+        "Хотите такой же? Жду вашей заявки 💼"
+    )
 
-# --- Обработка текста вне сценария ---
+# --- Ответ по умолчанию ---
 @dp.message_handler()
 async def fallback(message: types.Message):
     await message.answer("🤖 Простите, сэр. Я понимаю только команды с кнопок. Напишите /start, чтобы мы начали заново. Ваша Элиан 🦋")
 
-# --- Запуск бота ---
+# --- Запуск ---
 if __name__ == '__main__':
     executor.start_polling(dp, skip_updates=True)
