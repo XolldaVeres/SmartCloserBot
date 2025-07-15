@@ -5,7 +5,13 @@ import asyncio
 from pathlib import Path
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.enums import ParseMode
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, BotCommand
+from aiogram.types import (
+    Message,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+    BotCommand,
+    InputFile,
+)
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import openai
@@ -24,7 +30,7 @@ openai.api_key = OPENAI_API_KEY
 dp = Dispatcher(storage=MemoryStorage())
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
-# Загрузка памяти
+# Память
 if os.path.exists(MEMORY_FILE):
     with open(MEMORY_FILE, "r", encoding="utf-8") as f:
         memory = json.load(f)
@@ -35,7 +41,7 @@ def save_memory():
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
         json.dump(memory, f, ensure_ascii=False, indent=2)
 
-# OpenAI обработка
+# OpenAI генерация
 async def process_text_with_openai(user_id: int, text: str) -> str:
     prompt = f"""
 Пользователь написал:
@@ -62,13 +68,13 @@ async def process_text_with_openai(user_id: int, text: str) -> str:
         logging.exception(e)
         return "⚠️ Ошибка обработки. Попробуйте позже."
 
-# Команда /start
+# /start
 @dp.message(F.text == "/start")
 async def start_cmd(message: Message):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🤖 Заказать бота", url="https://t.me/your_bot_username")],
-        [InlineKeyboardButton(text="💬 Связаться с менеджером", url="https://t.me/your_manager_username")],
-        [InlineKeyboardButton(text="📦 Примеры работ", url="https://t.me/your_portfolio_channel")],
+        [InlineKeyboardButton(text="🤖 Заказать бота", url="https://t.me/santafe2025_bot")],
+        [InlineKeyboardButton(text="💬 Связаться", url="https://t.me/santafe2025_bot")],
+        [InlineKeyboardButton(text="📦 Портфолио", url="https://kwork.ru/user/vasyaosipov02")],
         [InlineKeyboardButton(text="📊 Что умеет бот?", callback_data="features")],
         [InlineKeyboardButton(text="📞 Голосовая консультация", callback_data="voice")],
     ])
@@ -81,10 +87,10 @@ async def start_cmd(message: Message):
         "🧠 Умные и эффективные решения под твой бизнес!"
     )
 
-    with Path("images/photo1.jpg").open("rb") as photo:
-        await message.answer_photo(photo=photo, caption=caption, reply_markup=keyboard)
+    photo = InputFile(path="images/photo1.jpg")
+    await message.answer_photo(photo=photo, caption=caption, reply_markup=keyboard)
 
-# Обработка обычных сообщений
+# Генерация заявки
 @dp.message()
 async def handle_request(message: Message):
     text = message.text or ""
@@ -95,20 +101,20 @@ async def handle_request(message: Message):
     reply = await process_text_with_openai(message.from_user.id, text)
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Заказать", url="https://t.me/your_bot_username")],
-        [InlineKeyboardButton(text="💬 Менеджер", url="https://t.me/your_manager_username")],
-        [InlineKeyboardButton(text="🎥 Примеры", url="https://t.me/your_portfolio_channel")],
+        [InlineKeyboardButton(text="✅ Заказать", url="https://t.me/santafe2025_bot")],
+        [InlineKeyboardButton(text="💬 Менеджер", url="https://t.me/santafe2025_bot")],
+        [InlineKeyboardButton(text="🎥 Портфолио", url="https://kwork.ru/user/vasyaosipov02")],
         [InlineKeyboardButton(text="📞 Голосом", callback_data="voice")],
         [InlineKeyboardButton(text="📍 Подробнее", callback_data="features")],
     ])
 
     try:
-        with Path("images/photo1.jpg").open("rb") as photo:
-            await message.answer_photo(photo=photo, caption=reply, reply_markup=keyboard)
+        photo = InputFile(path="images/photo1.jpg")
+        await message.answer_photo(photo=photo, caption=reply, reply_markup=keyboard)
     except:
         await message.answer(reply, reply_markup=keyboard)
 
-# Кнопка "Что умеет бот?"
+# Функции
 @dp.callback_query(lambda c: c.data == "features")
 async def features_cb(cb: types.CallbackQuery):
     await cb.message.answer(
@@ -123,7 +129,7 @@ async def features_cb(cb: types.CallbackQuery):
     )
     await cb.answer()
 
-# Кнопка "Голосом"
+# Голос
 @dp.callback_query(lambda c: c.data == "voice")
 async def voice_cb(cb: types.CallbackQuery):
     await cb.message.answer("📞 Мы подключаем голосовую консультацию. Напишите менеджеру, чтобы договориться.")
