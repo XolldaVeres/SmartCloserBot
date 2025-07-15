@@ -33,7 +33,7 @@ def get_main_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="📍 Где применяется", callback_data="show_usage")],
         [InlineKeyboardButton(text="🗣 Просто пообщаться", callback_data="just_chat")],
         [InlineKeyboardButton(text="📩 Оставить заявку", callback_data="leave_request")],
-        [InlineKeyboardButton(text="✉️ Написать разработчику", url="https://t.me/CMvorion1")]
+        [InlineKeyboardButton(text="✉️ Написать разработчику", url="https://t.me/CMvorion")]
     ])
 
 @dp.message(CommandStart())
