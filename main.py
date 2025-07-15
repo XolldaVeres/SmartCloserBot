@@ -27,13 +27,14 @@ class Form(StatesGroup):
     media = State()
     contacts = State()
 
-@dp.message(F.text.lower().in_(["/start", "start", "начать"]))
+@dp.message(F.text == "/start")
 async def start(message: Message, state: FSMContext):
     photo_path = "images/photo1.jpg"
     text = (
-        "👋 Привет, босс!\n\n"
-        "Я SmartCloser — умный Telegram-ассистент, который собирает заявки и отвечает как профи.\n\n"
-        "Нажми кнопку, чтобы оставить заявку, или просто напиши мне свой вопрос ⬇️"
+        "👋 Добро пожаловать, сэр!\n\n"
+        "Я — <b>Элиан</b>, ваш интеллектуальный Telegram-ассистент 🤖\n"
+        "Помогаю собирать заявки, отвечаю на вопросы и веду клиентов как профессионал 🧠✨\n\n"
+        "📌 Нажмите кнопку, чтобы оставить заявку или задать вопрос. Я всегда рядом."
     )
     kb = InlineKeyboardBuilder()
     kb.button(text="📩 Оставить заявку", callback_data="start_form")
@@ -46,31 +47,31 @@ async def start(message: Message, state: FSMContext):
 
 @dp.callback_query(F.data == "start_form")
 async def ask_name(callback: types.CallbackQuery, state: FSMContext):
-    await callback.message.answer("📛 Имя или название проекта? (например: Иван / Юрист)")
+    await callback.message.answer("📛 Как вас зовут или как называется проект? (пример: Иван / Юрист)")
     await state.set_state(Form.name)
 
 @dp.message(Form.name)
 async def ask_service(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
-    await message.answer("🔧 Что именно нужно? (пример: создать сайт / настроить рекламу)")
+    await message.answer("🔧 Что нужно сделать? (пример: сайт / реклама / дизайн)")
     await state.set_state(Form.service)
 
 @dp.message(Form.service)
 async def ask_price(message: Message, state: FSMContext):
     await state.update_data(service=message.text)
-    await message.answer("💰 Ориентир по бюджету? (пример: до 30 000 ₽)")
+    await message.answer("💰 Какой бюджет планируете? (пример: до 30 000 ₽)")
     await state.set_state(Form.price)
 
 @dp.message(Form.price)
 async def ask_deadline(message: Message, state: FSMContext):
     await state.update_data(price=message.text)
-    await message.answer("⏰ Сроки? (пример: 7–10 дней)")
+    await message.answer("⏰ В какие сроки нужно реализовать? (пример: 7–10 дней)")
     await state.set_state(Form.deadline)
 
 @dp.message(Form.deadline)
 async def ask_media(message: Message, state: FSMContext):
     await state.update_data(deadline=message.text)
-    await message.answer("📎 Прикрепи фото, видео или документы, если есть. Или напиши — 'нет'")
+    await message.answer("📎 Прикрепите фото/видео/документы, если есть. Или напишите — 'нет'")
     await state.set_state(Form.media)
 
 @dp.message(Form.media)
@@ -79,7 +80,7 @@ async def ask_contacts(message: Message, state: FSMContext):
         await state.update_data(media=message)
     else:
         await state.update_data(media="нет")
-    await message.answer("📞 Контакт для связи? (пример: @username или +7...)")
+    await message.answer("📞 Как с вами связаться? (пример: @username или +7...)")
     await state.set_state(Form.contacts)
 
 @dp.message(Form.contacts)
@@ -101,12 +102,12 @@ async def finish(message: Message, state: FSMContext):
     except Exception:
         await bot.send_message(OWNER_ID, f"{text}\n⚠️ Медиа не отправлено")
 
-    await message.answer("✅ Спасибо, босс! Всё записал.")
+    await message.answer("✅ Заявка сохранена, сэр! Благодарю вас.")
     await state.clear()
 
 @dp.callback_query(F.data == "ask_ai")
 async def ask_ai_prompt(callback: types.CallbackQuery, state: FSMContext):
-    await callback.message.answer("✍️ Введите ваш вопрос, я подключу интеллект!")
+    await callback.message.answer("✍️ Задайте свой вопрос, я подключу интеллект.")
     await state.set_state("awaiting_question")
 
 @dp.message(F.state == "awaiting_question")
@@ -119,7 +120,7 @@ async def process_ai(message: Message, state: FSMContext):
         answer = response["choices"][0]["message"]["content"]
         await message.answer(answer)
     except Exception:
-        await message.answer("⚠️ Ошибка при обращении к ИИ")
+        await message.answer("⚠️ Произошла ошибка при подключении к ИИ")
     await state.clear()
 
 async def main():
