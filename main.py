@@ -1,92 +1,93 @@
+# main.py
+import logging
 import os
-from aiogram import Bot, Dispatcher, types
-from aiogram.types import InputFile, Message
-from aiogram.utils import executor
-from aiogram.dispatcher.filters import CommandStart
-from aiogram.dispatcher import FSMContext
-from aiogram.contrib.fsm_storage.memory import MemoryStorage
-from aiogram.dispatcher.filters.state import State, StatesGroup
+from aiogram import Bot, Dispatcher, Router, types
+from aiogram.enums import ParseMode
+from aiogram.types import Message, FSInputFile
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.utils.markdown import hbold
 from dotenv import load_dotenv
 
 load_dotenv()
 
-TOKEN = os.getenv("TOKEN")
-OWNER_ID = os.getenv("OWNER_ID")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+BOT_TOKEN = os.getenv("TOKEN")
+OWNER_ID = int(os.getenv("OWNER_ID"))
 
-bot = Bot(token=TOKEN)
-dp = Dispatcher(bot, storage=MemoryStorage())
+bot = Bot(token=BOT_TOKEN, parse_mode=ParseMode.HTML)
+dp = Dispatcher(storage=MemoryStorage())
+router = Router()
+dp.include_router(router)
 
-class RequestForm(StatesGroup):
-    business = State()
-    bot_type = State()
-    functions = State()
-    contact = State()
-    media = State()
+class Form(StatesGroup):
+    asking_bot_type = State()
+    asking_functions = State()
+    asking_contacts = State()
+    asking_files = State()
 
-@dp.message_handler(CommandStart())
+@router.message(commands=['start'])
 async def start(message: Message):
-    name = message.from_user.first_name
-    photo = InputFile("images/photo2.jpg")
+    photo = FSInputFile("images/photo2.jpg")
     caption = (
-        f"<b>Приветствую, {name}!</b> 🌺\n\n"
-        f"Я — <b>Элиан</b>, ваш персональный Telegram-ассистент.\n"
-        f"Я помогаю автоматизировать заявки, отвечать на вопросы, продавать без выходных.\n\n"
-        f"<b>Чем могу быть полезна?</b> 😊\n"
-        f"— Сбор заявок\n— Поддержка 24/7\n— Красивое оформление\n— Речь от девушки 🤖❤️\n\n"
-        f"Нажмите /request чтобы оставить заявку 💬\nИли просто напишите мне что-нибудь."
+        f"<b>Элиан</b> — Telegram-ассистент нового поколения ✨\n"
+        f"• Отвечаю на вас 24/7\n"
+        f"• Презентую ваш продукт с обаянием\n"
+        f"• Собираю заявки по умному шаблону\n"
+        f"• Общаюсь как нежная, умная девушка\n\n"
+        f"Подхожу для: продаж, консультаций и автоматизации общения \ud83d\udca1"
     )
-    await bot.send_photo(message.chat.id, photo, caption=caption, parse_mode="HTML")
+    await message.answer_photo(photo=photo, caption=caption)
 
-@dp.message_handler(commands=["request"])
-async def request_start(message: Message):
-    await message.answer("💡 Давайте создадим идеального бота для вас.\n\n<b>Какой у вас бизнес или проект?</b> (например: онлайн-школа, маркетинг, консультации)", parse_mode="HTML")
-    await RequestForm.business.set()
+@router.message(lambda msg: "заявк" in msg.text.lower())
+async def ask_bot_type(message: Message, state: FSMContext):
+    await state.set_state(Form.asking_bot_type)
+    await message.answer("Какой бот вам нужен? Например: <i>ассистент, заявки, рассылка</i> ")
 
-@dp.message_handler(state=RequestForm.business)
-async def set_business(message: Message, state: FSMContext):
-    await state.update_data(business=message.text)
-    await message.answer("✨ <b>Какой бот вам нужен?</b> (например: заявочник, FAQ-бот, ассистент для чатов)", parse_mode="HTML")
-    await RequestForm.bot_type.set()
-
-@dp.message_handler(state=RequestForm.bot_type)
-async def set_bot_type(message: Message, state: FSMContext):
+@router.message(Form.asking_bot_type)
+async def ask_functions(message: Message, state: FSMContext):
     await state.update_data(bot_type=message.text)
-    await message.answer("🔧 <b>Какие функции нужны?</b> (подсказка: приём заявок, интеграция с CRM, аналитика, база знаний и т.п.)", parse_mode="HTML")
-    await RequestForm.functions.set()
+    await state.set_state(Form.asking_functions)
+    await message.answer("Какие функции нужны? Например: <i>обработка заявок, FAQ, кнопки</i>")
 
-@dp.message_handler(state=RequestForm.functions)
-async def set_functions(message: Message, state: FSMContext):
+@router.message(Form.asking_functions)
+async def ask_contacts(message: Message, state: FSMContext):
     await state.update_data(functions=message.text)
-    await message.answer("📞 <b>Как с вами связаться?</b> (укажите Telegram, телефон или почту)", parse_mode="HTML")
-    await RequestForm.contact.set()
+    await state.set_state(Form.asking_contacts)
+    await message.answer("Оставьте контакт: <i>телеграм / телефон / сайт</i>")
 
-@dp.message_handler(state=RequestForm.contact)
-async def set_contact(message: Message, state: FSMContext):
-    await state.update_data(contact=message.text)
-    await message.answer("📸 <b>Хотите прикрепить фото/видео/ссылку о вашем проекте?</b> Просто отправьте это сообщением или напишите 'нет'", parse_mode="HTML")
-    await RequestForm.media.set()
+@router.message(Form.asking_contacts)
+async def ask_files(message: Message, state: FSMContext):
+    await state.update_data(contacts=message.text)
+    await state.set_state(Form.asking_files)
+    await message.answer("Есть ли материалы? <i>Фото, видео, документы</i> (если нет, напишите 'нет')")
 
-@dp.message_handler(state=RequestForm.media, content_types=types.ContentTypes.ANY)
-async def set_media(message: Message, state: FSMContext):
-    await state.update_data(media=message.text if message.text else "[медиа]")
+@router.message(Form.asking_files)
+async def finish_request(message: Message, state: FSMContext):
+    await state.update_data(files=message.text)
     data = await state.get_data()
+
     text = (
-        "📥 <b>Новая заявка:</b>\n"
-        f"Бизнес: {data['business']}\n"
-        f"Тип бота: {data['bot_type']}\n"
-        f"Функции: {data['functions']}\n"
-        f"Контакт: {data['contact']}\n"
-        f"Дополнительно: {data['media']}"
+        f"\ud83d\udd39 <b>Новая заявка</b> от @{message.from_user.username or message.from_user.id}:\n"
+        f"<b>\u2022 Тип бота:</b> {data['bot_type']}\n"
+        f"<b>\u2022 Функции:</b> {data['functions']}\n"
+        f"<b>\u2022 Контакт:</b> {data['contacts']}\n"
+        f"<b>\u2022 Материалы:</b> {data['files']}"
     )
-    await bot.send_message(chat_id=OWNER_ID, text=text, parse_mode="HTML")
-    await message.answer("✨ Спасибо! Я передала всё разработчику. Он скоро с вами свяжется. 🤍")
-    await state.finish()
+    await bot.send_message(chat_id=OWNER_ID, text=text)
+    await message.answer("\u2728 Спасибо, я передала информацию! Свяжемся в ближайшее время.")
+    await state.clear()
 
-@dp.message_handler()
+@router.message()
 async def fallback(message: Message):
-    await message.answer("🌸 Просто напишите /request, если хотите создать бота, или задай мне любой вопрос — я постараюсь помочь! 💌")
+    user = message.from_user.first_name
+    await message.reply(f"{user}, я здесь чтобы помочь. Хочешь оставить заявку? Напиши <b>заявка</b> ❤\ufe0f")
 
-if __name__ == "__main__":
-    from aiogram import executor
-    executor.start_polling(dp, skip_updates=True)
+if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO)
+    import asyncio
+
+    async def main():
+        await dp.start_polling(bot)
+
+    asyncio.run(main())
