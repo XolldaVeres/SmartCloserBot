@@ -1,108 +1,144 @@
-import asyncio
 import logging
 import os
-from aiogram import Bot, Dispatcher, types, F
+from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import FSInputFile, ReplyKeyboardMarkup, KeyboardButton
-from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram import Router
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.utils.markdown import hbold
+from aiogram.enums import DefaultBotProperties
+from dotenv import load_dotenv
+
+load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
-OWNER_ID = os.getenv("OWNER_ID")
+OWNER_ID = int(os.getenv("OWNER_ID"))
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
-logging.basicConfig(level=logging.INFO)
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
-router = Router()
-dp.include_router(router)
 
+logging.basicConfig(level=logging.INFO)
+
+# --- STATES ---
 class Form(StatesGroup):
     name = State()
     business = State()
-    purpose = State()
-    features = State()
+    goal = State()
+    functions = State()
     contacts = State()
     media = State()
 
-@router.message(commands=["start"])
-async def cmd_start(message: types.Message):
-    photo = FSInputFile("images/photo2.jpg")
+# --- MARKUP ---
+def start_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
+        [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
+        [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts")],
+        [InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")],
+        [InlineKeyboardButton(text="❓ Помощь", callback_data="help")],
+    ])
+
+@dp.message(F.text.lower() == "/start")
+async def cmd_start(message: Message):
+    photo = FSInputFile("images/Profile.png")
     text = (
-        f"✨ Привет, {message.from_user.first_name}! Я Элиан — ваш дружелюбный Telegram‑ассистент 📬\n\n"
-        "Что умею:\n"
-        "• Отвечаю 24/7\n"
-        "• Принимаю заявки красиво и структурированно\n"
-        "• Стараюсь быть живой частью вашей команды 🧩\n\n"
-        "Выберите опцию или напишите просто сообщение — я рядом 💫"
+        f"<b>✨ Здравствуйте, {hbold(message.from_user.full_name)}!</b>\n\n"
+        f"Меня зовут Элиан, я ваш Telegram-ассистент 💌\n\n"
+        f"Я умею:\n"
+        f"• Отвечать клиентам 24/7\n"
+        f"• Принимать заявки и передавать их вам 💖\n"
+        f"• Презентовать услуги или бизнес\n"
+        f"• Быстро реагировать и быть частью команды ❤️\n\n"
+        f"Выберите, с чего хотите начать — или просто напишите мне 🥰"
     )
-    keyboard = ReplyKeyboardMarkup(resize_keyboard=True)
-    keyboard.add(KeyboardButton("📩 Оставить заявку"))
-    keyboard.add(KeyboardButton("💡 Посмотреть функции"), KeyboardButton("📞 Контакты"))
-    keyboard.add(KeyboardButton("⭐ Отзывы"), KeyboardButton("❓ Помощь"))
-    await bot.send_photo(message.chat.id, photo, caption=text, reply_markup=keyboard)
+    await message.answer_photo(photo=photo, caption=text, reply_markup=start_keyboard())
 
-@router.message(F.text == "📩 Оставить заявку")
-async def ask_name(message: types.Message, state: FSMContext):
+@dp.callback_query(F.data == "start_form")
+async def start_form(call, state: FSMContext):
     await state.set_state(Form.name)
-    await message.answer("❤️ Как к вам можно обращаться?")
+    await call.message.answer("❤️ Как я могу к вам обращаться?")
+    await call.answer()
 
-@router.message(Form.name)
-async def ask_business(message: types.Message, state: FSMContext):
+@dp.message(Form.name)
+async def form_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
     await state.set_state(Form.business)
-    await message.answer("📄 Какой у вас бизнес или ниша?")
+    await message.answer("🧩 Какой у вас бизнес или ниша?")
 
-@router.message(Form.business)
-async def ask_purpose(message: types.Message, state: FSMContext):
+@dp.message(Form.business)
+async def form_business(message: Message, state: FSMContext):
     await state.update_data(business=message.text)
-    await state.set_state(Form.purpose)
-    await message.answer(
-        "🔍 Какой бот вам нужен и для чего?\nНапример: приём заявок, поддержка клиентов, база данных."
-    )
+    await state.set_state(Form.goal)
+    await message.answer("🎯 Какой бот вам нужен и для чего? (напр. заявки, поддержка, база, автоворонка)")
 
-@router.message(Form.purpose)
-async def ask_features(message: types.Message, state: FSMContext):
-    await state.update_data(purpose=message.text)
-    await state.set_state(Form.features)
-    await message.answer(
-        "🔢 Какие функции вы хотите?\nПример: заявки, рассылка, автосообщения, CRM и прочее."
-    )
+@dp.message(Form.goal)
+async def form_goal(message: Message, state: FSMContext):
+    await state.update_data(goal=message.text)
+    await state.set_state(Form.functions)
+    await message.answer("🛠️ Какие функции нужны? Пример: заявка, рассылка, автответ, CRM...")
 
-@router.message(Form.features)
-async def ask_contacts(message: types.Message, state: FSMContext):
-    await state.update_data(features=message.text)
+@dp.message(Form.functions)
+async def form_functions(message: Message, state: FSMContext):
+    await state.update_data(functions=message.text)
     await state.set_state(Form.contacts)
-    await message.answer("📢 Оставьте контакт для связи: Telegram, номер телефона или сайт")
+    await message.answer("📞 Оставьте контакты для связи (Telegram, номер или сайт) 🧾")
 
-@router.message(Form.contacts)
-async def ask_media(message: types.Message, state: FSMContext):
+@dp.message(Form.contacts)
+async def form_contacts(message: Message, state: FSMContext):
     await state.update_data(contacts=message.text)
     await state.set_state(Form.media)
-    await message.answer("📷 Прикрепите фото, видео или другие файлы (по желанию)")
+    await message.answer("📎 Прикрепите фото, видео или файл (по желанию), и я передам всё 💌")
 
-@router.message(Form.media)
-async def finish_form(message: types.Message, state: FSMContext):
+@dp.message(Form.media)
+async def form_finish(message: Message, state: FSMContext):
     await state.update_data(media=message.text)
     data = await state.get_data()
-    text = (
-        f"<b>Новая заявка:</b>\n"
-        f"Имя: {data['name']}\n"
-        f"Бизнес: {data['business']}\n"
-        f"Цель: {data['purpose']}\n"
-        f"Функции: {data['features']}\n"
-        f"Контакты: {data['contacts']}\n"
-        f"Медиа/Описание: {data['media']}"
-    )
-    await bot.send_message(chat_id=OWNER_ID, text=text)
+    result = "\n".join([f"<b>{key.capitalize()}</b>: {value}" for key, value in data.items()])
     await message.answer("Спасибо! Я передала всё в команду 💖 Мы скоро свяжемся!")
+    await bot.send_message(chat_id=OWNER_ID, text=f"<b>Новая заявка:</b>\n{result}")
     await state.clear()
 
-@router.message()
-async def fallback(message: types.Message):
-    await message.answer(f"Привет, {message.from_user.first_name}! Я рядом — расскажи, чем могу быть полезна 💡")
+@dp.callback_query(F.data == "features")
+async def features(call):
+    await call.message.answer(
+        "✨ Возможности бота:\n"
+        "• Автоприём заявок\n"
+        "• Поддержка клиентов\n"
+        "• CRM и таблицы\n"
+        "• Рассылки, отчёты, квизы и др.\n\n"
+        "Хочешь узнать больше? Напиши мне 💬"
+    )
+    await call.answer()
 
-if __name__ == "__main__":
-    asyncio.run(dp.start_polling(bot))
+@dp.callback_query(F.data == "contacts")
+async def contacts(call):
+    await call.message.answer("📱 Telegram: @your_manager\n🌐 Сайт: your-landing.site")
+    await call.answer()
+
+@dp.callback_query(F.data == "feedback")
+async def feedback(call):
+    await call.message.answer("❤️ Отзывы клиентов скоро появятся!")
+    await call.answer()
+
+@dp.callback_query(F.data == "help")
+async def help(call):
+    await call.message.answer("💬 Напишите, если что-то непонятно. Я рядом!")
+    await call.answer()
+
+@dp.message()
+async def fallback(message: Message):
+    await message.answer(f"Привет, {message.from_user.full_name}! Я рядом — расскажи, чем могу быть полезна 🧠")
+
+if __name__ == '__main__':
+    import asyncio
+    from aiogram import Router
+
+    router = Router()
+    dp.include_router(router)
+
+    async def main():
+        await dp.start_polling(bot)
+
+    asyncio.run(main())
