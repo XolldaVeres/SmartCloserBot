@@ -1,28 +1,25 @@
-import logging
-import os
-import asyncio
-from aiogram import Bot, Dispatcher, F, Router, types
+# SmartCloserBot — презентационный Telegram-бот с ИИ-ассистентом Элиан
+
+from aiogram import Bot, Dispatcher, F, types
 from aiogram.enums import ParseMode
-from aiogram.types import FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import StatesGroup, State
-from aiogram.types import Message
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.filters import CommandStart
+import asyncio
+import os
 import openai
 
-# Переменные окружения
+# Загрузка переменных окружения
 TOKEN = os.getenv("TOKEN")
-OWNER_ID = int(os.getenv("OWNER_ID", "0"))
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OWNER_CONTACT = "@CVmorion"
 
 openai.api_key = OPENAI_API_KEY
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher(storage=MemoryStorage())
-router = Router()
-dp.include_router(router)
 
-# Состояния заявки
-class RequestForm(StatesGroup):
+# FSM состояния
+class Form(StatesGroup):
     name = State()
     service = State()
     price = State()
@@ -31,139 +28,129 @@ class RequestForm(StatesGroup):
     links = State()
     contact = State()
 
-# Кнопки
-keyboard = InlineKeyboardMarkup(
-    inline_keyboard=[
-        [InlineKeyboardButton(text="📌 Частые вопросы", callback_data="faq")],
-        [InlineKeyboardButton(text="📨 Оставить заявку", callback_data="leave_request")],
-        [InlineKeyboardButton(text="💬 Задать вопрос", callback_data="ask_question")],
-        [InlineKeyboardButton(text="⭐ Отзывы", callback_data="reviews")],
-        [InlineKeyboardButton(text="📸 Фото", callback_data="photos")],
-        [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts")],
-    ]
-)
+# Инициализация бота
+bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
+dp = Dispatcher(storage=MemoryStorage())
 
-# Старт
-@router.message(F.text == "/start")
-async def start_handler(message: Message):
+# Кнопки меню
+menu = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="📌 Частые вопросы", callback_data="faq")],
+    [InlineKeyboardButton(text="📝 Оставить заявку", callback_data="order")],
+    [InlineKeyboardButton(text="❓ Задать вопрос", callback_data="ask")],
+    [InlineKeyboardButton(text="⭐ Отзывы", callback_data="reviews")],
+    [InlineKeyboardButton(text="🖼️ Фото", callback_data="photo")],
+    [InlineKeyboardButton(text="📞 Контакты", url=f"https://t.me/{OWNER_CONTACT.replace('@','')}")],
+    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="prices")],
+])
+
+# Стартовое сообщение с фото и кнопками
+@dp.message(CommandStart())
+async def start(message: Message):
     photo = FSInputFile("images/photo1.jpg")
     caption = (
-        "👋 <b>Добро пожаловать, сэр!</b>\n\n"
-        "Я — <b>Элиан</b>, ваш интеллектуальный Telegram-ассистент 🤖\n\n"
-        "🌟 Я умею:\n"
-        "• собирать заявки по шаблону\n"
-        "• отвечать на любые вопросы\n"
-        "• презентовать ваши услуги\n"
-        "• запоминать клиентов и вести диалоги 🧠\n"
-        "• работать без перерывов 24/7\n\n"
-        "📌 Выберите, с чего начать. Я всегда рядом, сэр."
+        "👋 Добро пожаловать, сэр!
+
+"
+        "Я — <b>Элиан</b>, ваша интеллектуальная Telegram-помощница 🤖✨\n"
+        "Помогаю собирать заявки, отвечаю на вопросы и веду клиентов как настоящий профессионал.\n"
+        "Создана специально для презентации и продаж услуг.\n\n"
+        "📌 Нажмите кнопку ниже, чтобы оставить заявку, узнать цену или задать вопрос — я рядом!"
     )
-    await message.answer_photo(photo=photo, caption=caption, reply_markup=keyboard)
+    await message.answer_photo(photo, caption=caption, reply_markup=menu)
 
-# Ответы на кнопки
-@router.callback_query(F.data == "faq")
-async def faq(callback_query: types.CallbackQuery):
-    await callback_query.message.answer("🧠 Я помогу вам с любыми заявками, вопросами, презентацией. Просто нажмите нужную кнопку ниже.")
+# Частые вопросы
+@dp.callback_query(F.data == "faq")
+async def faq(callback: types.CallbackQuery):
+    await callback.message.answer("Здесь будут частые вопросы. Добавим позже.")
 
-@router.callback_query(F.data == "ask_question")
-async def ask_question(callback_query: types.CallbackQuery):
-    await callback_query.message.answer("💬 Сэр, задайте вопрос — я отвечу лично.")
+# Кнопка: Отзывы
+@dp.callback_query(F.data == "reviews")
+async def reviews(callback: types.CallbackQuery):
+    await callback.message.answer("Отзывы скоро будут добавлены 📝")
 
-@router.callback_query(F.data == "reviews")
-async def reviews(callback_query: types.CallbackQuery):
-    await callback_query.message.answer("⭐ Пока отзывов нет. Но вы можете быть первым!")
+# Кнопка: Фото
+@dp.callback_query(F.data == "photo")
+async def photo(callback: types.CallbackQuery):
+    media = [
+        FSInputFile("images/photo1.jpg"),
+        FSInputFile("images/photo2.jpg"),
+    ]
+    for p in media:
+        await callback.message.answer_photo(p)
 
-@router.callback_query(F.data == "photos")
-async def photos(callback_query: types.CallbackQuery):
-    await callback_query.message.answer("📸 Фото скоро будут добавлены.")
+# Кнопка: Услуги и цены
+@dp.callback_query(F.data == "prices")
+async def prices(callback: types.CallbackQuery):
+    await callback.message.answer(
+        "💰 Вот примеры услуг, которые я представляю:\n\n"
+        "— 🤖 Бот-презентация: от 5 000 ₽\n"
+        "— 📩 Бот-рассылка: от 10 000 ₽\n"
+        "— 🧠 Бот-ассистент с ИИ: от 50 000 ₽\n"
+        "— 🌐 Полный SmartCloserBot: 100 000 ₽ и выше.\n\n"
+        "Выбирайте подходящее или нажмите ‘Оставить заявку’."
+    )
 
-@router.callback_query(F.data == "contacts")
-async def contacts(callback_query: types.CallbackQuery):
-    await callback_query.message.answer("📞 Связаться со мной: +7 (925) 333-33-10")
+# Кнопка: Контакты
+@dp.callback_query(F.data == "ask")
+async def ask(callback: types.CallbackQuery):
+    await callback.message.answer(f"📩 Напишите сюда — {OWNER_CONTACT}, и я помогу вам лично!")
 
-# Заявка
-@router.callback_query(F.data == "leave_request")
-async def handle_request(callback_query: types.CallbackQuery, state: FSMContext):
-    await callback_query.message.answer("👤 Ваше имя?")
-    await state.set_state(RequestForm.name)
+# Кнопка: Заявка — начало
+@dp.callback_query(F.data == "order")
+async def start_order(callback: types.CallbackQuery, state: FSMContext):
+    await callback.message.answer("Как вас зовут?")
+    await state.set_state(Form.name)
 
-@router.message(RequestForm.name)
+@dp.message(Form.name)
 async def get_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
-    await message.answer("💼 Какую услугу хотите предложить? (Например: разработка сайта, продвижение, реклама...)")
-    await state.set_state(RequestForm.service)
+    await message.answer("Какую услугу хотите получить? (например: бот-презентация, бот-рассылка, ассистент и т.д.)")
+    await state.set_state(Form.service)
 
-@router.message(RequestForm.service)
+@dp.message(Form.service)
 async def get_service(message: Message, state: FSMContext):
     await state.update_data(service=message.text)
-    await message.answer("💰 Какая примерная стоимость или бюджет?")
-    await state.set_state(RequestForm.price)
+    await message.answer("Какой у вас бюджет или желаемая цена?")
+    await state.set_state(Form.price)
 
-@router.message(RequestForm.price)
+@dp.message(Form.price)
 async def get_price(message: Message, state: FSMContext):
     await state.update_data(price=message.text)
-    await message.answer("🕓 В какие сроки хотите выполнить?")
-    await state.set_state(RequestForm.deadline)
+    await message.answer("Сроки или дедлайн (если есть)?")
+    await state.set_state(Form.deadline)
 
-@router.message(RequestForm.deadline)
+@dp.message(Form.deadline)
 async def get_deadline(message: Message, state: FSMContext):
     await state.update_data(deadline=message.text)
-    await message.answer("📎 Прикрепите фото/видео или напишите 'нет'")
-    await state.set_state(RequestForm.media)
+    await message.answer("Можете прикрепить фото, видео, ТЗ или оставить пусто")
+    await state.set_state(Form.media)
 
-@router.message(RequestForm.media)
+@dp.message(Form.media, F.photo | F.document | F.text)
 async def get_media(message: Message, state: FSMContext):
     await state.update_data(media=message.text)
-    await message.answer("🌐 Есть ли ссылки на проект или материалы?")
-    await state.set_state(RequestForm.links)
+    await message.answer("Есть ли сайт, ссылки или соцсети?")
+    await state.set_state(Form.links)
 
-@router.message(RequestForm.links)
+@dp.message(Form.links)
 async def get_links(message: Message, state: FSMContext):
     await state.update_data(links=message.text)
-    await message.answer("📞 Оставьте номер телефона или Telegram для связи.")
-    await state.set_state(RequestForm.contact)
+    await message.answer("Как с вами связаться? (телеграм, почта, номер)")
+    await state.set_state(Form.contact)
 
-@router.message(RequestForm.contact)
+@dp.message(Form.contact)
 async def get_contact(message: Message, state: FSMContext):
-    await state.update_data(contact=message.text)
-    data = await state.get_data()
-
-    result = (
-        "📩 Новая заявка:\n\n"
-        f"👤 Имя: {data['name']}\n"
-        f"💼 Услуга: {data['service']}\n"
-        f"💰 Цена: {data['price']}\n"
-        f"🕓 Сроки: {data['deadline']}\n"
-        f"📎 Медиа: {data['media']}\n"
-        f"🌐 Ссылки: {data['links']}\n"
-        f"📞 Контакты: {data['contact']}"
+    data = await state.update_data(contact=message.text)
+    summary = data.get_data()
+    text = (
+        f"📥 Новая заявка от {summary['name']}\n"
+        f"Услуга: {summary['service']}\nЦена: {summary['price']}\nСрок: {summary['deadline']}\n"
+        f"Медиа/ТЗ: {summary['media']}\nСсылки: {summary['links']}\nКонтакты: {summary['contact']}"
     )
-
-    await bot.send_message(chat_id=OWNER_ID, text=result)
-    await message.answer("✅ Заявка принята, сэр! Я всё передал. Спасибо.")
+    await message.answer("Спасибо! Ваша заявка передана 🙌")
+    await bot.send_message(chat_id=OWNER_CONTACT, text=text)
     await state.clear()
 
-# ИИ-ответ
-@router.message(F.text)
-async def handle_text(message: Message):
-    user_input = message.text
-    try:
-        response = openai.ChatCompletion.create(
-            model="gpt-4",
-            messages=[
-                {"role": "system", "content": "Ты Telegram-ассистент по имени Элиан. Обращайся к собеседнику как 'сэр', отвечай полезно, профессионально, но с теплом."},
-                {"role": "user", "content": user_input}
-            ]
-        )
-        answer = response.choices[0].message.content
-        await message.answer(answer)
-    except Exception:
-        await message.answer("⚠️ Сейчас не могу ответить. Попробуйте позже.")
-
 # Запуск
-async def main():
-    logging.basicConfig(level=logging.INFO)
-    await dp.start_polling(bot)
-
 if __name__ == "__main__":
-    asyncio.run(main())
+    import asyncio
+    asyncio.run(dp.start_polling(bot))
