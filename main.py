@@ -1,116 +1,131 @@
 import os
 import logging
-import re
 import openai
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.types import Message, FSInputFile, CallbackQuery, InputMediaPhoto
 from aiogram.enums import ParseMode
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputFile
-from aiogram.filters import CommandStart
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.utils.media_group import MediaGroupBuilder
+from aiogram.client.default import DefaultBotProperties
+from dotenv import load_dotenv
 
-BOT_TOKEN = os.getenv("TOKEN")
+load_dotenv()
+
+TOKEN = os.getenv("TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-OWNER_ID = os.getenv("OWNER_ID")
 
-bot = Bot(token=BOT_TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher()
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher(storage=MemoryStorage())
+router = Router()
+dp.include_router(router)
 
 openai.api_key = OPENAI_API_KEY
 
-def is_gibberish(text: str) -> bool:
-    text = text.strip().lower()
-    if not re.search(r'[а-яa-z]', text):
-        return True
-    if len(text) < 2:
-        return True
-    if re.fullmatch(r'[^\w\s]+', text):
-        return True
-    bad_samples = ["цук", "йцук", "sdf", "dfg", "ааа", "ффф", "test", "тест", "123", "dfgh", "ывы", "ава", "qwe"]
-    return text in bad_samples
+keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="🧠 Что умеет бот", callback_data="features")],
+    [InlineKeyboardButton(text="💼 Услуги и цены", callback_data="services")],
+    [InlineKeyboardButton(text="🙌 Почему со мной легко", callback_data="trust")],
+    [InlineKeyboardButton(text="❓ Есть вопрос — задай", callback_data="ask")],
+    [InlineKeyboardButton(text="📸 Примеры фото", callback_data="photos")],
+    [InlineKeyboardButton(text="✉️ Хочу такого же", url="https://t.me/CVmorion")]  # ← поменяй на свой username
+])
 
-async def generate_reply(user_id: int, user_message: str) -> str:
-    try:
-        completion = openai.ChatCompletion.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": "Ты умный, тёплый Telegram-бот, который помогает продавать, консультирует, развлекает и вдохновляет. Отвечай понятно и по-дружески."},
-                {"role": "user", "content": user_message}
-            ],
-            temperature=0.6,
-            max_tokens=500,
+@router.message(F.text == "/start")
+async def start_handler(message: Message):
+    photo_path = "images/photo1.jpg"
+    if os.path.exists(photo_path):
+        await message.answer_photo(
+            photo=FSInputFile(photo_path),
+            caption=(
+                "🤖 <b>Привет! Я — SmartCloserBot</b>\n\n"
+                "Я не просто бот. Я — твой ассистент, продавец и презентация в одном.\n"
+                "Готов показать, как Telegram-бот может работать за тебя:\n\n"
+                "• Отвечать клиентам 24/7\n"
+                "• Продавать без усилий\n"
+                "• Делать рассылки, презентации, принимать заявки\n\n"
+                "Ты занят бизнесом — я занят клиентом 🤝\n"
+                "📍 Жми на кнопки и посмотри сам 👇"
+            ),
+            reply_markup=keyboard
         )
-        return completion.choices[0].message["content"].strip()
-    except Exception as e:
-        logging.exception(e)
-        return "⚠️ Ошибка при получении ответа. Попробуйте позже."
+    else:
+        await message.answer("📸 Стартовое фото не найдено. Пожалуйста, добавь файл в папку images/photo1.jpg.")
 
-def get_main_keyboard():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🧠 Услуги и цены", callback_data="show_prices")],
-        [InlineKeyboardButton(text="📍 Где применяется", callback_data="show_usage")],
-        [InlineKeyboardButton(text="🗣 Просто пообщаться", callback_data="just_chat")],
-        [InlineKeyboardButton(text="📩 Оставить заявку", callback_data="leave_request")],
-        [InlineKeyboardButton(text="✉️ Написать разработчику", url="https://t.me/CVmorion")]
-    ])
-
-@dp.message(CommandStart())
-async def cmd_start(message: Message):
-    caption = (
-        "Привет! Я <b>SmartCloser</b> 🤖\n\n"
-        "Я представляю умнейших Telegram-ботов, которые:\n"
-        "• Продают и отвечают 24/7 🧲\n"
-        "• Помогают пользователям и развлекают 🌟\n"
-        "• Автоматизируют заявки и общение 🌀\n"
-        "• Сами объясняют зачем они нужны — ведь я такой 😎\n\n"
-        "<i>Нажми кнопку или напиши сообщение — я отвечу ✍️</i>"
+@router.callback_query(F.data == "features")
+async def features(callback: CallbackQuery):
+    await callback.message.answer(
+        "⚙️ <b>Что умеет такой бот:</b>\n"
+        "• 💬 Автоответы на вопросы\n"
+        "• 🧠 ИИ-ассистент 24/7\n"
+        "• 🔥 Продаёт без продавца\n"
+        "• 📸 Показывает фото/товар\n"
+        "• 📦 Принимает заявки\n"
+        "• 📣 Делает рассылки\n"
+        "• 🎯 Всё настраивается под бизнес"
     )
-    photo = InputFile("images/photo1.jpg")
-    await message.answer_photo(photo=photo, caption=caption, reply_markup=get_main_keyboard())
 
-@dp.callback_query(F.data == "show_prices")
-async def show_prices(callback_query: CallbackQuery):
-    text = (
-        "<b>Цены и услуги:</b>\n"
-        "• Бот-презентация — от <b>5 000 ₽</b>\n"
-        "• Бот с AI-ассистентом — от <b>10 000 ₽</b>\n"
-        "• Умный бот с рассылкой/заявками — от <b>15 000 ₽</b>\n"
-        "• Индивидуальные решения — от <b>30 000 ₽</b>\n\n"
-        "💡 Всё обсуждаемо. Спросите — подскажу!"
+@router.callback_query(F.data == "services")
+async def services(callback: CallbackQuery):
+    await callback.message.answer(
+        "💼 <b>Мои услуги:</b>\n\n"
+        "🔹 Бот-презентация — от 5 000 ₽\n"
+        "🔹 Бот-ассистент с ИИ — от 10 000 ₽\n"
+        "🔹 Бот-продажник / автоворонка — от 10 000 ₽\n"
+        "🔹 Бот-рассылка + автоворонка — от 15 000 ₽\n\n"
+        "✨ Всё под ключ, заботливо, с сопровождением. Ты просто получаешь готовый результат."
     )
-    await callback_query.message.answer(text)
 
-@dp.callback_query(F.data == "show_usage")
-async def show_usage(callback_query: CallbackQuery):
-    text = (
-        "<b>Где применяются:</b>\n"
-        "• Продажи и заявки 24/7\n"
-        "• Презентации товаров и услуг\n"
-        "• Онлайн-консультации\n"
-        "• Автоворонки и обучение\n"
-        "• Поддержка клиентов\n"
-        "• Онлайн-школы, маркетинг, чат-боты"
+@router.callback_query(F.data == "trust")
+async def trust(callback: CallbackQuery):
+    await callback.message.answer(
+        "🙌 <b>Почему со мной легко работать:</b>\n\n"
+        "✅ Без шаблонов — каждый бот как личный проект\n"
+        "✅ Говорю по-человечески, а не только кодом\n"
+        "✅ Всегда на связи — даже после запуска\n"
+        "✅ Думаю не только про бота, но и про твой результат\n\n"
+        "📬 Если финансы ограничены — напиши. Иногда я могу помочь по-дружески 🤝"
     )
-    await callback_query.message.answer(text)
 
-@dp.callback_query(F.data == "just_chat")
-async def just_chat(callback_query: CallbackQuery):
-    await callback_query.message.answer("🗨 Напиши любой вопрос или фразу, и я постараюсь ответить по делу и дружелюбно!")
+@router.callback_query(F.data == "photos")
+async def photos(callback: CallbackQuery):
+    media = MediaGroupBuilder()
+    found = False
+    for i in range(1, 10):
+        path = f"images/photo{i}.jpg"
+        if os.path.exists(path):
+            media.add(type="photo", media=FSInputFile(path))
+            found = True
+    if found:
+        await callback.message.answer_media_group(media.build())
+    else:
+        await callback.message.answer("❌ Фото не найдены. Добавь изображения в папку images/")
 
-@dp.callback_query(F.data == "leave_request")
-async def leave_request(callback_query: CallbackQuery):
-    await callback_query.message.answer("✍️ Напиши, что хочешь от бота — я передам всё разработчику!")
+@router.callback_query(F.data == "ask")
+async def ask_ai(callback: CallbackQuery):
+    await callback.message.answer("🧠 Напиши свой вопрос — я (ИИ) всё объясню просто и по делу!")
 
-@dp.message()
-async def handle_message(message: Message):
-    if is_gibberish(message.text):
-        await message.answer("🤔 Пожалуйста, переформулируй или уточни вопрос.")
-        return
-
-    await message.answer("⌛ Думаю над ответом...")
-    reply = await generate_reply(message.from_user.id, message.text)
-    await message.answer(reply)
+@router.message()
+async def gpt_answer(message: Message):
+    try:
+        response = openai.ChatCompletion.create(
+            model="gpt-4",
+            messages=[
+                {"role": "system", "content": (
+                    "Ты — Telegram-бот-презентация. Отвечай красиво, уверенно, с заботой. "
+                    "Помоги клиенту понять, зачем ему бот, как он помогает, и веди к покупке без давления."
+                )},
+                {"role": "user", "content": message.text}
+            ],
+            temperature=0.7,
+            max_tokens=500
+        )
+        await message.answer(response.choices[0].message.content.strip())
+    except Exception:
+        await message.answer("⚠️ ИИ временно недоступен. Попробуй чуть позже.")
 
 async def main():
-    logging.basicConfig(level=logging.INFO)
+    await bot.delete_webhook(drop_pending_updates=True)  # Удаляем старый вебхук для безопасности
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
