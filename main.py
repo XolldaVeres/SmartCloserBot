@@ -1,57 +1,74 @@
 import os
 import logging
+import re
+import openai
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputFile
 from aiogram.filters import CommandStart
-from aiogram.fsm.storage.memory import MemoryStorage
-from openai import OpenAI
 
 BOT_TOKEN = os.getenv("TOKEN")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OWNER_ID = os.getenv("OWNER_ID")
 
 bot = Bot(token=BOT_TOKEN, parse_mode=ParseMode.HTML)
-dp = Dispatcher(storage=MemoryStorage())
+dp = Dispatcher()
 
-client = OpenAI(api_key=OPENAI_API_KEY)
-
-user_sessions = {}
+openai.api_key = OPENAI_API_KEY
 
 def is_gibberish(text: str) -> bool:
     text = text.strip().lower()
-    if not any(c.isalpha() for c in text):
+    if not re.search(r'[а-яa-z]', text):
         return True
     if len(text) < 2:
         return True
-    if text in ["цук", "йцук", "sdf", "dfg", "ааа", "ффф", "test", "тест", "123", "dfgh", "ывы", "qwe"]:
+    if re.fullmatch(r'[^\w\s]+', text):
         return True
-    return False
+    bad_samples = ["цук", "йцук", "sdf", "dfg", "ааа", "ффф", "test", "тест", "123", "dfgh", "ывы", "ава", "qwe"]
+    return text in bad_samples
 
-def get_main_keyboard() -> InlineKeyboardMarkup:
+async def generate_reply(user_id: int, user_message: str) -> str:
+    try:
+        completion = openai.ChatCompletion.create(
+            model="gpt-3.5-turbo",
+            messages=[
+                {"role": "system", "content": "Ты умный, тёплый Telegram-бот, который помогает продавать, консультирует, развлекает и вдохновляет. Отвечай понятно и по-дружески."},
+                {"role": "user", "content": user_message}
+            ],
+            temperature=0.6,
+            max_tokens=500,
+        )
+        return completion.choices[0].message["content"].strip()
+    except Exception as e:
+        logging.exception(e)
+        return "⚠️ Ошибка при получении ответа. Попробуйте позже."
+
+def get_main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🧠 Услуги и цены", callback_data="show_prices")],
         [InlineKeyboardButton(text="📍 Где применяется", callback_data="show_usage")],
         [InlineKeyboardButton(text="🗣 Просто пообщаться", callback_data="just_chat")],
         [InlineKeyboardButton(text="📩 Оставить заявку", callback_data="leave_request")],
-        [InlineKeyboardButton(text="✉️ Написать разработчику", url="https://t.me/CMvorion")]
+        [InlineKeyboardButton(text="✉️ Написать разработчику", url="https://t.me/CVmorion")]
     ])
 
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
     caption = (
-        "<b>Привет! Я SmartCloser 🤖</b>\n\n"
-        "• Продаю и отвечаю 24/7 🧲\n"
-        "• Помогаю пользователям и развлекаю 🌟\n"
-        "• Автоматизирую заявки и общение 🌀\n"
-        "• Сам объясняю зачем нужен — ведь я такой 😎\n\n"
+        "Привет! Я <b>SmartCloser</b> 🤖\n\n"
+        "Я представляю умнейших Telegram-ботов, которые:\n"
+        "• Продают и отвечают 24/7 🧲\n"
+        "• Помогают пользователям и развлекают 🌟\n"
+        "• Автоматизируют заявки и общение 🌀\n"
+        "• Сами объясняют зачем они нужны — ведь я такой 😎\n\n"
         "<i>Нажми кнопку или напиши сообщение — я отвечу ✍️</i>"
     )
-    photo_path = "images/photo1.jpg"
-    await message.answer_photo(photo=open(photo_path, "rb"), caption=caption, reply_markup=get_main_keyboard())
+    photo = InputFile("images/photo1.jpg")
+    await message.answer_photo(photo=photo, caption=caption, reply_markup=get_main_keyboard())
 
 @dp.callback_query(F.data == "show_prices")
-async def show_prices(callback):
-    await callback.message.answer(
+async def show_prices(callback_query: CallbackQuery):
+    text = (
         "<b>Цены и услуги:</b>\n"
         "• Бот-презентация — от <b>5 000 ₽</b>\n"
         "• Бот с AI-ассистентом — от <b>10 000 ₽</b>\n"
@@ -59,50 +76,43 @@ async def show_prices(callback):
         "• Индивидуальные решения — от <b>30 000 ₽</b>\n\n"
         "💡 Всё обсуждаемо. Спросите — подскажу!"
     )
+    await callback_query.message.answer(text)
 
 @dp.callback_query(F.data == "show_usage")
-async def show_usage(callback):
-    await callback.message.answer(
+async def show_usage(callback_query: CallbackQuery):
+    text = (
         "<b>Где применяются:</b>\n"
         "• Продажи и заявки 24/7\n"
         "• Презентации товаров и услуг\n"
         "• Онлайн-консультации\n"
         "• Автоворонки и обучение\n"
         "• Поддержка клиентов\n"
-        "• Уникальные кейсы и развлечения"
+        "• Онлайн-школы, маркетинг, чат-боты"
     )
-
-@dp.callback_query(F.data == "leave_request")
-async def leave_request(callback):
-    await callback.message.answer("✍️ Напиши, что ты хочешь от бота, и я передам это разработчику")
+    await callback_query.message.answer(text)
 
 @dp.callback_query(F.data == "just_chat")
-async def just_chat(callback):
-    await callback.message.answer("🗨 Напиши любой вопрос или фразу, и я отвечу!")
+async def just_chat(callback_query: CallbackQuery):
+    await callback_query.message.answer("🗨 Напиши любой вопрос или фразу, и я постараюсь ответить по делу и дружелюбно!")
+
+@dp.callback_query(F.data == "leave_request")
+async def leave_request(callback_query: CallbackQuery):
+    await callback_query.message.answer("✍️ Напиши, что хочешь от бота — я передам всё разработчику!")
 
 @dp.message()
 async def handle_message(message: Message):
     if is_gibberish(message.text):
-        await message.answer("Попробуй задать вопрос или напиши подробнее 🙌")
+        await message.answer("🤔 Пожалуйста, переформулируй или уточни вопрос.")
         return
 
-    user_id = message.from_user.id
-    user_sessions.setdefault(user_id, [])
-    user_sessions[user_id].append({"role": "user", "content": message.text})
-
-    response = client.chat.completions.create(
-        model="gpt-4",
-        messages=[
-            {"role": "system", "content": "Ты умный, тёплый Telegram-бот, который помогает продавать, консультирует, развлекает и вдохновляет. Отвечай кратко, понятно, без пафоса, с заботой."},
-            *user_sessions[user_id]
-        ],
-        temperature=0.7
-    )
-
-    reply = response.choices[0].message.content.strip()
-    user_sessions[user_id].append({"role": "assistant", "content": reply})
+    await message.answer("⌛ Думаю над ответом...")
+    reply = await generate_reply(message.from_user.id, message.text)
     await message.answer(reply)
 
 async def main():
     logging.basicConfig(level=logging.INFO)
     await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    import asyncio
+    asyncio.run(main())
