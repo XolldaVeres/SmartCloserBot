@@ -16,6 +16,8 @@ load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = os.getenv("OWNER_ID")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
 
 dp = Dispatcher(storage=MemoryStorage())
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
