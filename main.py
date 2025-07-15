@@ -3,13 +3,14 @@ import json
 import logging
 import asyncio
 from pathlib import Path
-from aiogram import Bot, Dispatcher, types
+from aiogram import Bot, Dispatcher, F, types
 from aiogram.enums import ParseMode
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, BotCommand
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import openai
 
+# .env только локально
 if os.getenv("RAILWAY_ENVIRONMENT") is None:
     from dotenv import load_dotenv
     load_dotenv()
@@ -23,6 +24,7 @@ openai.api_key = OPENAI_API_KEY
 dp = Dispatcher(storage=MemoryStorage())
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
+# Загрузка памяти
 if os.path.exists(MEMORY_FILE):
     with open(MEMORY_FILE, "r", encoding="utf-8") as f:
         memory = json.load(f)
@@ -33,6 +35,7 @@ def save_memory():
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
         json.dump(memory, f, ensure_ascii=False, indent=2)
 
+# OpenAI обработка
 async def process_text_with_openai(user_id: int, text: str) -> str:
     prompt = f"""
 Пользователь написал:
@@ -59,7 +62,8 @@ async def process_text_with_openai(user_id: int, text: str) -> str:
         logging.exception(e)
         return "⚠️ Ошибка обработки. Попробуйте позже."
 
-@dp.message(commands=["start"])
+# Команда /start
+@dp.message(F.text == "/start")
 async def start_cmd(message: Message):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🤖 Заказать бота", url="https://t.me/your_bot_username")],
@@ -80,6 +84,7 @@ async def start_cmd(message: Message):
     with Path("images/photo1.jpg").open("rb") as photo:
         await message.answer_photo(photo=photo, caption=caption, reply_markup=keyboard)
 
+# Обработка обычных сообщений
 @dp.message()
 async def handle_request(message: Message):
     text = message.text or ""
@@ -103,6 +108,7 @@ async def handle_request(message: Message):
     except:
         await message.answer(reply, reply_markup=keyboard)
 
+# Кнопка "Что умеет бот?"
 @dp.callback_query(lambda c: c.data == "features")
 async def features_cb(cb: types.CallbackQuery):
     await cb.message.answer(
@@ -117,13 +123,18 @@ async def features_cb(cb: types.CallbackQuery):
     )
     await cb.answer()
 
+# Кнопка "Голосом"
 @dp.callback_query(lambda c: c.data == "voice")
 async def voice_cb(cb: types.CallbackQuery):
     await cb.message.answer("📞 Мы подключаем голосовую консультацию. Напишите менеджеру, чтобы договориться.")
     await cb.answer()
 
+# Запуск
 async def main():
     logging.basicConfig(level=logging.INFO)
+    await bot.set_my_commands([
+        BotCommand(command="start", description="🔄 Перезапустить бота"),
+    ])
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
