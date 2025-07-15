@@ -8,6 +8,8 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.media_group import MediaGroupBuilder
 from aiogram.client.default import DefaultBotProperties
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -28,7 +30,8 @@ keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="🙌 Почему со мной легко", callback_data="trust")],
     [InlineKeyboardButton(text="❓ Есть вопрос — задай", callback_data="ask")],
     [InlineKeyboardButton(text="📸 Примеры фото", callback_data="photos")],
-    [InlineKeyboardButton(text="✉️ Хочу такого же", url="https://t.me/CVmorion")]  # ← поменяй на свой username
+    [InlineKeyboardButton(text="✉️ Хочу такого же", url="https://t.me/CVmorion")],
+    [InlineKeyboardButton(text="📩 Оставить заявку", callback_data="request")]
 ])
 
 @router.message(F.text == "/start")
@@ -39,6 +42,7 @@ async def start_handler(message: Message):
             photo=FSInputFile(photo_path),
             caption=(
                 "🤖 <b>Привет! Я — SmartCloserBot</b>\n\n"
+                "🚀 Я создан, чтобы продавать твои услуги и удивлять клиентов!\n\n"
                 "Я не просто бот. Я — твой ассистент, продавец и презентация в одном.\n"
                 "Готов показать, как Telegram-бот может работать за тебя:\n\n"
                 "• Отвечать клиентам 24/7\n"
@@ -124,8 +128,52 @@ async def gpt_answer(message: Message):
     except Exception:
         await message.answer("⚠️ ИИ временно недоступен. Попробуй чуть позже.")
 
+# === Сбор заявки через диалог ===
+
+class Form(StatesGroup):
+    name = State()
+    goal = State()
+    business = State()
+    budget = State()
+
+@router.callback_query(F.data == "request")
+async def handle_request(call: CallbackQuery, state: FSMContext):
+    await call.message.answer("👋 Давай подберем тебе бота!\n\nКак тебя зовут?")
+    await state.set_state(Form.name)
+
+@router.message(Form.name)
+async def process_name(message: Message, state: FSMContext):
+    await state.update_data(name=message.text)
+    await message.answer("🧠 Какую задачу должен решать бот?\nНапример: продавать, отвечать, делать рассылки...")
+    await state.set_state(Form.goal)
+
+@router.message(Form.goal)
+async def process_goal(message: Message, state: FSMContext):
+    await state.update_data(goal=message.text)
+    await message.answer("🏢 Под какой бизнес?\nНапример: детский сад, салон красоты, магазин авто и т.д.")
+    await state.set_state(Form.business)
+
+@router.message(Form.business)
+async def process_business(message: Message, state: FSMContext):
+    await state.update_data(business=message.text)
+    await message.answer("💰 Какой бюджет или цена приемлема?\n(например: до 10 000 ₽, до 50 000 ₽ и т.д.)")
+    await state.set_state(Form.budget)
+
+@router.message(Form.budget)
+async def process_budget(message: Message, state: FSMContext):
+    data = await state.get_data()
+    await message.answer(
+        f"✅ Заявка получена!\n\n"
+        f"👤 Имя: {data['name']}\n"
+        f"🎯 Задача: {data['goal']}\n"
+        f"🏢 Бизнес: {data['business']}\n"
+        f"💰 Бюджет: {message.text}\n\n"
+        f"Мы скоро с тобой свяжемся 💬"
+    )
+    await state.clear()
+
 async def main():
-    await bot.delete_webhook(drop_pending_updates=True)  # Удаляем старый вебхук для безопасности
+    await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
