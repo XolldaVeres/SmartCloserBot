@@ -30,12 +30,12 @@ start_kb.add(
 @dp.message_handler(commands=['start'])
 async def start(message: types.Message):
     await message.answer(
-        "<b>🤖 Элиан к вашим услугам, сэр.</b>\n"
-        "Я — Telegram-ассистент нового поколения, работаю 24/7 и знаю, как упростить ваш бизнес.\n\n"
-        "✅ Помогаю привлекать клиентов и презентовать услуги красиво\n"
-        "✅ Собираю заявки в понятном виде\n"
-        "✅ Экономлю ваше время, заменяя рутинные переписки\n\n"
-        "<i>Нажмите одну из кнопок ниже, и мы начнём — я всё организую 🧰</i>",
+        "<b>🤖 Приветствую вас, сэр. Я Элиан — ваш персональный Telegram-ассистент — с теплом и интеллектом 🫁</b>\n\n"
+        "✨ Моя задача — сделать ваш бизнес проще, быстрее и элегантнее:\n"
+        "✅ Презентую ваши услуги красиво\n"
+        "✅ Собираю заявки и экономлю ваше время\n"
+        "✅ Работаю без усталости, в любое время суток\n\n"
+        "<i>Давайте начнём — я уже готова 🌟</i>",
         reply_markup=start_kb
     )
 
@@ -43,10 +43,10 @@ async def start(message: types.Message):
 async def faq_handler(callback_query: types.CallbackQuery):
     await callback_query.message.answer(
         "<b>✨ Частые вопросы:</b>\n"
-        "• Какие типы ботов вы делаете?\n"
-        "• За сколько времени готово?\n"
-        "• Сколько стоит?\n\n"
-        "Напишите мне в диалог или оставьте заявку — я всё расскажу подробно, сэр 🪬")
+        "• Какие типы ботов ты создаёшь, Элиан?\n"
+        "• За какое время готово?\n"
+        "• Сколько это стоит?\n\n"
+        "💕 Я с радостью отвечу, просто напишите мне или оставьте заявку, сэр~")
 
 @dp.callback_query_handler(lambda c: c.data == 'apply')
 async def apply_handler(callback_query: types.CallbackQuery):
@@ -57,7 +57,7 @@ async def apply_handler(callback_query: types.CallbackQuery):
 async def process_name(message: types.Message, state: FSMContext):
     await state.update_data(name=message.text)
     await Form.next()
-    await message.answer("✍️ Опишите, пожалуйста, ваш запрос или цель.")
+    await message.answer("✍️ А теперь расскажите мне, что вас интересует — я всё внимательно запишу.")
 
 @dp.message_handler(state=Form.question)
 async def process_question(message: types.Message, state: FSMContext):
@@ -65,16 +65,15 @@ async def process_question(message: types.Message, state: FSMContext):
     name = user_data['name']
     question = message.text
     await message.answer(
-        f"📄 <b>Заявка принята</b>\n"
-        f"Имя: {name}\n"
+        f"📄 <b>Заявка принята, {name} ✨</b>\n"
         f"Запрос: {question}\n\n"
-        "🚀 Спасибо! Я передам всё разработчику. Он свяжется с вами в ближайшее время, сэр."
+        "🤗 Спасибо вам! Я уже передаю всё разработчику. Он обязательно с вами свяжется."
     )
     await state.finish()
 
 @dp.callback_query_handler(lambda c: c.data == 'ask')
 async def ask_handler(callback_query: types.CallbackQuery):
-    await callback_query.message.answer("Вы можете задать вопрос прямо в чат — я постараюсь ответить, сэр ✨")
+    await callback_query.message.answer("Вы можете задать мне вопрос прямо здесь — я постараюсь помочь, как настоящая Элиан 🫂")
 
 @dp.callback_query_handler(lambda c: c.data == 'cases')
 async def cases_handler(callback_query: types.CallbackQuery):
@@ -82,7 +81,7 @@ async def cases_handler(callback_query: types.CallbackQuery):
                                   "• Бот-презентация с заявками\n"
                                   "• Telegram-ассистент для консультаций\n"
                                   "• Автоответчик с интеграцией таблиц\n\n"
-                                  "Хотите такой же или лучше — оставьте заявку 📅")
+                                  "💕 Хотите такой же, сэр? Просто оставьте заявку — и я всё устрою.")
 
 @dp.message_handler()
 async def fallback(message: types.Message):
