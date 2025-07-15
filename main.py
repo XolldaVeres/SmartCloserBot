@@ -16,7 +16,6 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import openai
 
-# .env только локально
 if os.getenv("RAILWAY_ENVIRONMENT") is None:
     from dotenv import load_dotenv
     load_dotenv()
@@ -30,7 +29,6 @@ openai.api_key = OPENAI_API_KEY
 dp = Dispatcher(storage=MemoryStorage())
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
-# Загружаем память
 if os.path.exists(MEMORY_FILE):
     with open(MEMORY_FILE, "r", encoding="utf-8") as f:
         memory = json.load(f)
@@ -41,7 +39,6 @@ def save_memory():
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
         json.dump(memory, f, ensure_ascii=False, indent=2)
 
-# ИИ-обработка текста
 async def process_text_with_openai(user_id: int, text: str) -> str:
     prompt = f"""
 Пользователь написал:
@@ -67,7 +64,6 @@ async def process_text_with_openai(user_id: int, text: str) -> str:
         logging.exception(e)
         return "⚠️ Ошибка обработки, попробуйте позже."
 
-# /start команда
 @dp.message(F.text == "/start")
 async def cmd_start(message: Message):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -86,7 +82,6 @@ async def cmd_start(message: Message):
     photo = InputFile(path="images/photo1.jpg")
     await message.answer_photo(photo=photo, caption=caption, reply_markup=keyboard)
 
-# Обработка сообщений
 @dp.message()
 async def cmd_message(message: Message):
     text = message.text or ""
@@ -103,7 +98,6 @@ async def cmd_message(message: Message):
     photo = InputFile(path="images/photo1.jpg")
     await message.answer_photo(photo=photo, caption=reply, reply_markup=keyboard)
 
-# Обработчики callback
 @dp.callback_query(lambda c: c.data == "features")
 async def cb_features(cb: types.CallbackQuery):
     text = (
@@ -123,10 +117,11 @@ async def cb_voice(cb: types.CallbackQuery):
     await cb.message.answer("📞 Напиши здесь или менеджеру — подключим голосовую консультацию.")
     await cb.answer()
 
-# Запуск
 async def main():
     logging.basicConfig(level=logging.INFO)
-    await bot.set_my_commands([BotCommand("start", "🔄 Перезапустить бота")])
+    await bot.set_my_commands([
+        BotCommand(command="start", description="🔄 Перезапустить бота"),
+    ])
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
