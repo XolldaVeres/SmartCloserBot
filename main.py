@@ -8,7 +8,7 @@ from aiogram.client.default import DefaultBotProperties
 import asyncio
 import openai
 
-# Для Railway: dotenv только локально
+# Только локально подключаем dotenv
 if os.getenv("RAILWAY_ENVIRONMENT") is None:
     from dotenv import load_dotenv
     load_dotenv()
@@ -23,22 +23,26 @@ dp = Dispatcher(storage=MemoryStorage())
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 router = dp
 
-# Умная генерация и фильтрация заявки
+# Обработка текста через OpenAI
 async def process_text_with_openai(text: str) -> str:
     prompt = f"""
-Ты — Telegram-ассистент-продажник. Пользователь прислал следующее сообщение:
+Ты — Telegram-ассистент-продажник. Пользователь прислал сообщение:
 
 "{text}"
 
-Если это спам, мусор или случайный набор букв — напиши "❌ Неразборчивое сообщение".  
-Если это адекватный запрос — перепиши его красиво, грамотно, убедительно, как заявка для Telegram-бота, добавь преимущества, эмоции, расширь короткий текст.
+1. Если сообщение — это мусор, случайный набор букв, бессмыслица — верни: "❌ Неразборчивое сообщение".
+2. Если сообщение адекватное — перепиши его грамотно, красиво, как заявку на создание Telegram-бота. Добавь:
+– преимущества бота,
+– эмоциональность,
+– расширение короткого текста,
+– выгоды и цену: "Боты от 5 000 до 10 000₽ под ключ".
 """
     try:
         response = await openai.ChatCompletion.acreate(
             model="gpt-4",
             messages=[{"role": "user", "content": prompt}],
             max_tokens=500,
-            temperature=0.8,
+            temperature=0.9,
         )
         return response.choices[0].message.content.strip()
     except Exception as e:
@@ -47,14 +51,29 @@ async def process_text_with_openai(text: str) -> str:
 
 @router.message()
 async def handle_message(message: Message):
-    answer = await process_text_with_openai(message.text)
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="🤖 Заказать бота", url="https://t.me/your_bot_username")],
-            [InlineKeyboardButton(text="💬 Связаться", url="https://t.me/your_manager_username")],
-        ]
+    gpt_text = await process_text_with_openai(message.text)
+
+    # Картинка + описание
+    photo_url = "https://telegra.ph/file/31c644d9f2f15c389a9d3.jpg"  # сюда можно свою
+    caption = (
+        f"<b>🔥 Telegram-боты под ключ</b>\n\n"
+        f"{gpt_text}\n\n"
+        f"✅ Автоматизация заявок\n"
+        f"✅ Умный ИИ-ответчик\n"
+        f"✅ Готовность за 1-3 дня\n"
+        f"💰 Стоимость от 5 000₽ до 10 000₽"
     )
-    await message.answer(answer, reply_markup=kb)
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💬 Связаться", url="https://t.me/your_manager_username")],
+        [InlineKeyboardButton(text="📦 Примеры работ", url="https://t.me/your_portfolio_channel")],
+        [InlineKeyboardButton(text="🤖 Заказать бота", url="https://t.me/your_bot_username")],
+    ])
+
+    try:
+        await message.answer_photo(photo=photo_url, caption=caption, reply_markup=keyboard)
+    except Exception:
+        await message.answer(text=gpt_text, reply_markup=keyboard)
 
 async def main():
     logging.basicConfig(level=logging.INFO)
