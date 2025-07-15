@@ -1,105 +1,142 @@
 import logging
+from aiogram import Bot, Dispatcher, F, types
+from aiogram.types import Message, FSInputFile, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.enums import ParseMode
+from aiogram.client.default import DefaultBotProperties
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.memory import MemoryStorage
 import asyncio
 import os
-from aiogram import Bot, Dispatcher, F
-from aiogram.enums import ParseMode
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram import Router
+from dotenv import load_dotenv
 
+load_dotenv()
 TOKEN = os.getenv("TOKEN")
-OWNER_ID = os.getenv("OWNER_ID")
 
-bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
+# Настройка логирования
+logging.basicConfig(level=logging.INFO)
+
+# Создание бота и диспетчера
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
-router = Router()
 
-class Form(StatesGroup):
+
+# Состояния для сбора заявок
+class RequestForm(StatesGroup):
     name = State()
     service = State()
     price = State()
     deadline = State()
-    contact = State()
+    links = State()
+    contacts = State()
 
-@router.message(F.text == "/start")
-async def start(message: Message, state: FSMContext):
+
+# Кнопки
+menu = ReplyKeyboardMarkup(
+    keyboard=[
+        [KeyboardButton(text="📍 Примеры фото"), KeyboardButton(text="📩 Оставить заявку")],
+        [KeyboardButton(text="💬 Есть вопрос — задай"), KeyboardButton(text="🔥 Хочу такого же")]
+    ],
+    resize_keyboard=True
+)
+
+
+@dp.message(F.text == "/start")
+async def start(message: Message):
     text = (
         "👋 Добро пожаловать, босс!\n\n"
-        "Я Элиан — ваш персональный Telegram-ассистент. Я могу:\n"
-        "• 📦 Представить ваши товары/услуги\n"
-        "• 💬 Отвечать на вопросы клиентов 24/7\n"
-        "• 🧠 Давать советы с помощью ИИ\n"
-        "• 📊 Собирать заявки и данные\n\n"
-        "👇 Нажмите кнопку, чтобы оставить заявку"
+        "Я — Элиан, ваш персональный Telegram-ассистент.\n"
+        "Создаю ботов, которые:\n"
+        "• 📥 принимают заявки\n"
+        "• 📣 продают 24/7 без вашего участия\n"
+        "• 💬 ведут переписку с клиентами\n"
+        "• 📊 показывают примеры, фото и выгоды\n\n"
+        "👇 Выберите, с чего начнём:"
     )
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📩 Оставить заявку", callback_data="collect")],
-        [InlineKeyboardButton(text="🤖 Хочу такого же", url="https://t.me/SmartCloserBot")]
-    ])
-    photo_path = "images/photo1.jpg"
-    try:
-        with open(photo_path, "rb") as photo:
-            await message.answer_photo(photo=photo, caption=text, reply_markup=kb)
-    except Exception as e:
-        await message.answer("⚠️ Ошибка при загрузке фото. " + str(e))
-        await message.answer(text, reply_markup=kb)
+    photo = FSInputFile("images/photo1.jpg")
+    await message.answer_photo(photo=photo, caption=text, reply_markup=menu)
 
-@router.callback_query(F.data == "collect")
-async def start_form(call, state: FSMContext):
-    await call.message.answer("Как мне к вам обращаться, босс? (Ваше имя или ник)")
-    await state.set_state(Form.name)
 
-@router.message(Form.name)
+@dp.message(F.text == "📍 Примеры фото")
+async def send_examples(message: Message):
+    await message.answer("Скоро здесь появятся примеры ботов и кейсы. Пока в разработке.")
+
+
+@dp.message(F.text == "📩 Оставить заявку")
+async def leave_request(message: Message, state: FSMContext):
+    await message.answer("Как мне к вам обращаться, босс? (Ваше имя или имя компании)")
+    await state.set_state(RequestForm.name)
+
+
+@dp.message(RequestForm.name)
 async def get_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
-    await message.answer("Какую услугу хотите? (Например: бот-презентация, бот для заявок...)")
-    await state.set_state(Form.service)
+    await message.answer("Что вам нужно создать, босс? (Например: Telegram-бот для продаж, ИИ-ассистент, чат-бот для сайта)")
+    await state.set_state(RequestForm.service)
 
-@router.message(Form.service)
+
+@dp.message(RequestForm.service)
 async def get_service(message: Message, state: FSMContext):
     await state.update_data(service=message.text)
-    await message.answer("Какой примерный бюджет, босс? (в рублях, например: 15 000)")
-    await state.set_state(Form.price)
+    await message.answer("Какая ориентировочная цена, которую вы готовы вложить? (Например: 10 000 ₽ или бюджет не определён)")
+    await state.set_state(RequestForm.price)
 
-@router.message(Form.price)
+
+@dp.message(RequestForm.price)
 async def get_price(message: Message, state: FSMContext):
     await state.update_data(price=message.text)
-    await message.answer("Когда нужно запустить? (например: в течение недели)")
-    await state.set_state(Form.deadline)
+    await message.answer("Когда хотите запустить проект? (Например: срочно, в течение недели, до конца месяца)")
+    await state.set_state(RequestForm.deadline)
 
-@router.message(Form.deadline)
+
+@dp.message(RequestForm.deadline)
 async def get_deadline(message: Message, state: FSMContext):
     await state.update_data(deadline=message.text)
-    await message.answer("Оставьте контакт для связи (номер, Telegram, e-mail)")
-    await state.set_state(Form.contact)
+    await message.answer("Есть ли ссылки, файлы, идеи? (Если нет — напишите «нет»)")
+    await state.set_state(RequestForm.links)
 
-@router.message(Form.contact)
-async def get_contact(message: Message, state: FSMContext):
-    await state.update_data(contact=message.text)
+
+@dp.message(RequestForm.links)
+async def get_links(message: Message, state: FSMContext):
+    await state.update_data(links=message.text)
+    await message.answer("Оставьте ваш контакт — телефон, Telegram или email. (чтобы я мог связаться с вами)")
+    await state.set_state(RequestForm.contacts)
+
+
+@dp.message(RequestForm.contacts)
+async def finish_request(message: Message, state: FSMContext):
+    await state.update_data(contacts=message.text)
     data = await state.get_data()
-    summary = (
-        f"<b>Новая заявка от клиента:</b>\n\n"
-        f"👤 Имя: {data['name']}\n"
-        f"💼 Услуга: {data['service']}\n"
-        f"💰 Бюджет: {data['price']}₽\n"
-        f"⏱ Срок: {data['deadline']}\n"
-        f"📞 Контакт: {data['contact']}"
+
+    text = (
+        "<b>📩 Новая заявка от клиента:</b>\n\n"
+        f"<b>Имя:</b> {data['name']}\n"
+        f"<b>Услуга:</b> {data['service']}\n"
+        f"<b>Бюджет:</b> {data['price']}\n"
+        f"<b>Сроки:</b> {data['deadline']}\n"
+        f"<b>Ссылки/материалы:</b> {data['links']}\n"
+        f"<b>Контакты:</b> {data['contacts']}\n"
     )
-    await message.answer("Спасибо, босс! Я записала всё и передаю заявку. Скоро с вами свяжутся 💼")
-    if OWNER_ID:
-        try:
-            await bot.send_message(chat_id=int(OWNER_ID), text=summary)
-        except Exception as e:
-            await message.answer("⚠️ Ошибка при отправке заявки владельцу.")
+
+    await message.answer("✅ Спасибо, босс! Я приняла вашу заявку и скоро свяжусь.")
+    OWNER_ID = int(os.getenv("OWNER_ID"))
+    await bot.send_message(chat_id=OWNER_ID, text=text)
     await state.clear()
 
-dp.include_router(router)
+
+@dp.message(F.text == "💬 Есть вопрос — задай")
+async def handle_question(message: Message):
+    await message.answer("Босс, можете задать любой вопрос — я с радостью помогу.")
+
+
+@dp.message(F.text == "🔥 Хочу такого же")
+async def handle_want_same(message: Message):
+    await message.answer("Просто напишите «Хочу такого же бота» и я расскажу, как мы можем адаптировать решение под ваш бизнес.")
+
 
 async def main():
-    logging.basicConfig(level=logging.INFO)
     await dp.start_polling(bot)
+
 
 if __name__ == "__main__":
     asyncio.run(main())
