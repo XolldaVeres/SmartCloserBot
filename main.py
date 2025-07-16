@@ -32,11 +32,11 @@ class Form(StatesGroup):
 # === Меню с инлайн-кнопками ===
 def start_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton("📥 Оставить заявку", callback_data="start_form")],
-        [InlineKeyboardButton("💡 Посмотреть функции", callback_data="features")],
-        [InlineKeyboardButton("📞 Контакты", callback_data="contacts"),
-         InlineKeyboardButton("❤️ Отзывы", callback_data="feedback")],
-        [InlineKeyboardButton("❓ Помощь", callback_data="help")],
+        [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
+        [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
+        [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts"),
+         InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")],
+        [InlineKeyboardButton(text="❓ Помощь", callback_data="help")],
     ])
 
 @dp.message(F.text.lower() == "/start")
