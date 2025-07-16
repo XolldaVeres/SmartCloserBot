@@ -1,7 +1,7 @@
 import os
 import logging
 import asyncio
-import openai
+from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
@@ -9,7 +9,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.utils.markdown import hbold
-from dotenv import load_dotenv
+from openai import AsyncOpenAI
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -19,7 +19,7 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
-openai.api_key = OPENAI_API_KEY
+openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
 class Form(StatesGroup):
     name = State()
@@ -171,42 +171,34 @@ async def help(call):
     await call.message.answer("💬 Если что-то неясно — я помогу! Просто напишите.")
     await call.answer()
 
-async def gpt_answer(user: Message):
-    name = user.from_user.first_name
-    sys = (
-        "Ты — Элиан, Telegram‑ассистент. Отвечай как женщина: мягко, с заботой."
-        " Говори как человек: без шаблонов, естественно."
-        " Учитывай эмоции, реакцию, настроение собеседника."
-        " Если уместно — добавляй лёгкий юмор или поддержку."
-        " Не повторяйся. Максимум 300 символов."
-        f" Обращайся по имени: {name}."
+async def gpt_answer(message: Message):
+    name = message.from_user.first_name
+    prompt = (
+        f"Ты — Элиан, Telegram‑ассистент. Пиши тепло, живо, по-человечески. "
+        f"Без шаблонов, максимум 300 символов. Можно с лёгким юмором или поддержкой. "
+        f"Обращайся по имени: {name}."
     )
     try:
-        loop = asyncio.get_running_loop()
-        resp = await loop.run_in_executor(None, lambda: openai.ChatCompletion.create(
+        response = await openai_client.chat.completions.create(
             model="gpt-3.5-turbo",
             messages=[
-                {"role": "system", "content": sys},
-                {"role": "user", "content": user.text}
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": message.text}
             ],
             max_tokens=300,
             temperature=0.85,
-            n=1
-        ))
-        return resp.choices[0].message.content.strip()
+        )
+        return response.choices[0].message.content.strip()
     except Exception as e:
-        logging.error(f"Ошибка OpenAI: {e}")
-        return None
+        logging.error(f"Ошибка GPT: {e}")
+        return "Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз."
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
     if await state.get_state():
         return
-    answer = await gpt_answer(message)
-    if answer:
-        await message.answer(answer)
-    else:
-        await message.answer("Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз.")
+    reply = await gpt_answer(message)
+    await message.answer(reply)
 
 if __name__ == "__main__":
     asyncio.run(dp.start_polling(bot))
