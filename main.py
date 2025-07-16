@@ -60,46 +60,45 @@ async def cmd_start(message: Message):
 @dp.callback_query(F.data == "start_form")
 async def start_form(call, state: FSMContext):
     await state.set_state(Form.name)
-    await call.message.answer("❤️ Как к вам можно обращаться?")
+    await call.message.answer("❤️ Как к вам можно обращаться?\n(Пример: Анна, Илья, команда «Альфа»)")
     await call.answer()
 
-# === Опрос заявки === (остался без изменений)
 @dp.message(Form.name)
 async def form_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
     await state.set_state(Form.business)
-    await message.answer("🧩 Какая у вас ниша или бизнес?")
+    await message.answer("🧩 Чем вы занимаетесь?\n(Кратко: ниша, проект, услуга или идея)")
 
 @dp.message(Form.business)
 async def form_business(message: Message, state: FSMContext):
     await state.update_data(business=message.text)
     await state.set_state(Form.goal)
-    await message.answer("🎯 Какой бот нужен и для чего? (например, заявки, воронка, ИИ‑поддержка)")
+    await message.answer("🎯 Что хотите от бота?\n(Цель: заявки, продажи, ИИ‑чат, автоматизация и т.д.)")
 
 @dp.message(Form.goal)
 async def form_goal(message: Message, state: FSMContext):
     await state.update_data(goal=message.text)
     await state.set_state(Form.functions)
-    await message.answer("🛠️ Какие функции нужны? Например: автоответ, рассылка, CRM...")
+    await message.answer("🔧 Какие функции хотите?\n(Примеры: кнопки, анкета, CRM, автоответы, интеграции)")
 
 @dp.message(Form.functions)
 async def form_functions(message: Message, state: FSMContext):
     await state.update_data(functions=message.text)
     await state.set_state(Form.contacts)
-    await message.answer("📞 Контакты для связи: Telegram, номер, сайт...")
+    await message.answer("📞 Где с вами связаться?\n(Укажите Telegram, телефон, сайт или почту)")
 
 @dp.message(Form.contacts)
 async def form_contacts(message: Message, state: FSMContext):
     await state.update_data(contacts=message.text)
     await state.set_state(Form.media)
-    await message.answer("📎 Прикрепите фото/видео или просто опишите чуть подробнее (по желанию)")
+    await message.answer("📎 Хотите прикрепить пример, идею или просто подробнее описать задачу?\n(Можете написать текстом, фото, видео или голосом)")
 
 @dp.message(Form.media)
 async def form_finish(message: Message, state: FSMContext):
     await state.update_data(media=message.text)
     data = await state.get_data()
-    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k,v in data.items())
-    await message.answer("✅ Спасибо! Заявка отправлена — скоро с вами свяжутся 💖")
+    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
+    await message.answer("✅ Спасибо! Заявка отправлена — я передам всё человеку и мы скоро с вами свяжемся 💖")
     await bot.send_message(chat_id=OWNER_ID, text=f"<b>Новая заявка:</b>\n{result}")
     await state.clear()
 
@@ -131,7 +130,7 @@ async def help(call):
     await call.message.answer("💬 Если что-то не ясно — напиши мне. Я рядом!")
     await call.answer()
 
-# === Вежливый fallback ===
+# === Вежливый fallback с обращением по имени ===
 @dp.message()
 async def fallback(message: Message):
     name = message.from_user.first_name
