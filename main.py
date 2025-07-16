@@ -4,7 +4,7 @@ import asyncio
 import openai
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
+from aiogram.types import Message, FSInputFile, InputMediaPhoto, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -34,7 +34,6 @@ def start_keyboard():
         [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
         [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
         [InlineKeyboardButton(text="📊 Почему это работает?", callback_data="why")],
-        [InlineKeyboardButton(text="🏆 Истории успеха", callback_data="success")],
         [InlineKeyboardButton(text="💼 Услуги", callback_data="services")],
         [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts"),
          InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")],
@@ -112,13 +111,13 @@ async def features(call):
 @dp.callback_query(F.data == "why")
 async def why(call):
     await call.message.answer(
-        "📊 Почему Telegram‑бот — это выгодно?\n\n"
-        "• Автоматизирует 80% общения\n"
-        "• Обрабатывает заявки 24/7\n"
-        "• Выглядит живым, вызывает доверие\n"
-        "• Продаёт без давления\n"
-        "• Вовлекает вместо «холодных» рассылок\n\n"
-        "Бот — это часть бренда. Он говорит с тоном вашей команды, помогает, запоминается."
+        "📊 Почему Telegram‑бот — это работает?\n\n"
+        "• Автоматизирует 80% общения, экономит часы в день\n"
+        "• Не спит, не устаёт — работает 24/7\n"
+        "• Продаёт мягко, отвечает мгновенно\n"
+        "• Выглядит как часть команды, вызывает доверие\n"
+        "• Заменяет менеджера за 30 000 ₽, стоит в разы дешевле\n\n"
+        "Это не просто бот. Это голос вашего бренда. Он работает — потому что клиенты хотят простоты, скорости и заботы 💡"
     )
     await call.answer()
 
@@ -140,23 +139,16 @@ async def contacts(call):
 
 @dp.callback_query(F.data == "feedback")
 async def feedback(call):
-    files = os.listdir("images/reviews")
-    media = [InputMediaPhoto(media=FSInputFile(f"images/reviews/{f}")) for f in files if f.lower().endswith(".jpg")]
-    if media:
-        await bot.send_media_group(call.message.chat.id, media)
+    files = []
+    folder = "images/reviews"
+    for filename in sorted(os.listdir(folder)):
+        if filename.endswith(".jpg") or filename.endswith(".png"):
+            path = os.path.join(folder, filename)
+            files.append(InputMediaPhoto(media=FSInputFile(path)))
+    if files:
+        await bot.send_media_group(call.message.chat.id, media=files)
     else:
-        await call.message.answer("Отзывов пока нет. Скоро добавим!")
-    await call.answer()
-
-@dp.callback_query(F.data == "success")
-async def success(call):
-    await call.message.answer(
-        "🏆 Истории успеха клиентов:\n\n"
-        "• Ирина, коуч — стартовала без опыта, сейчас продаёт пакеты на 40К+\n"
-        "• Виталий, 22 года — сделал бота, ведёт уже 4 проекта\n"
-        "• Марина, эксперт — бот даёт заявки каждую неделю\n\n"
-        "И ты можешь. Главное — начать 🚀"
-    )
+        await call.message.answer("Пока нет отзывов, но скоро добавим 🙌")
     await call.answer()
 
 @dp.callback_query(F.data == "help")
@@ -164,28 +156,25 @@ async def help(call):
     await call.message.answer("💬 Если что-то неясно — я помогу! Просто напишите.")
     await call.answer()
 
-async def gpt_answer(user: Message):
-    name = user.from_user.first_name
+async def gpt_answer(message: Message) -> str:
+    name = message.from_user.first_name
     sys = (
         "Ты — Элиан, дружелюбный Telegram‑ассистент. "
         "Отвечай тепло, по делу, как человек. "
         "Ограничься до 3 абзацев и максимум 200 слов. "
         f"Обращайся по имени: {name}."
     )
-    try:
-        resp = openai.ChatCompletion.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": sys},
-                {"role": "user", "content": user.text}
-            ],
-            max_tokens=200,
-            temperature=0.8,
-            n=1
-        )
-        return resp.choices[0].message.content.strip()
-    except Exception:
-        return "Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз."
+    response = openai.ChatCompletion.create(
+        model="gpt-3.5-turbo",
+        messages=[
+            {"role": "system", "content": sys},
+            {"role": "user", "content": message.text}
+        ],
+        max_tokens=200,
+        temperature=0.8,
+        n=1
+    )
+    return response.choices[0].message.content.strip()
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
@@ -195,8 +184,11 @@ async def handle_all(message: Message, state: FSMContext):
     skip = any(k in text for k in ["я хочу", "начать", "заявка", "кнопки", "продолжить"])
     if skip:
         return
-    answer = await gpt_answer(message)
-    await message.answer(answer)
+    try:
+        answer = await gpt_answer(message)
+        await message.answer(answer)
+    except Exception:
+        await message.answer("Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз.")
 
 if __name__ == "__main__":
     asyncio.run(dp.start_polling(bot))
