@@ -2,9 +2,10 @@ import os
 import logging
 import asyncio
 import openai
+from pathlib import Path
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -139,7 +140,17 @@ async def contacts(call):
 
 @dp.callback_query(F.data == "feedback")
 async def feedback(call):
-    await call.message.answer("❤️ Скоро добавим отзывы довольных клиентов!")
+    folder_path = "images/reviews"
+    try:
+        files = sorted(Path(folder_path).glob("*.jpg"))
+        if not files:
+            await call.message.answer("❤️ Пока нет отзывов, но они скоро появятся!")
+        else:
+            media = [InputMediaPhoto(media=FSInputFile(str(f))) for f in files]
+            await bot.send_media_group(chat_id=call.message.chat.id, media=media)
+    except Exception as e:
+        await call.message.answer("⚠️ Не удалось загрузить отзывы. Попробуйте позже.")
+        logging.exception("Ошибка при отправке отзывов:")
     await call.answer()
 
 @dp.callback_query(F.data == "help")
