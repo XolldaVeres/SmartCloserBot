@@ -10,6 +10,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.utils.markdown import hbold
 from dotenv import load_dotenv
+import random
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -41,14 +42,18 @@ def start_keyboard():
 
 @dp.message(F.text.lower() == "/start")
 async def cmd_start(message: Message):
+    name = message.from_user.first_name
     photo = FSInputFile("images/photo2.jpg")
     text = (
-        f"{hbold('✨ Привет, ' + message.from_user.first_name + '!')} Я — Элиан, ваш Telegram‑ассистент 💌\n\n"
+        f"{hbold(f'✨ Привет, {name}!')} Я — <b>Элиан</b>, Telegram‑ассистент для бизнеса 💌\n\n"
         "Я умею:\n"
-        "• Принимать заявки 24/7\n"
-        "• Презентовать услуги\n"
-        "• Быть живой частью вашей команды 🙌\n\n"
-        "Выберите ниже — или просто напишите мне 😊"
+        "• Обрабатывать заявки без выходных\n"
+        "• Презентовать ваш продукт красиво\n"
+        "• Общаться как человек 🤖\n"
+        "• Автоматизировать рутину\n"
+        "• Адаптироваться под ваш стиль и задачи\n\n"
+        "Моя задача — сделать так, чтобы ваши клиенты сказали: «Вау!» 🤍\n\n"
+        "Просто выберите пункт ниже или напишите мне прямо сейчас 😊"
     )
     await bot.send_photo(chat_id=message.chat.id, photo=photo, caption=text, reply_markup=start_keyboard())
 
@@ -58,7 +63,7 @@ async def start_form(call, state: FSMContext):
     await call.message.answer("❤️ Как к вам можно обращаться?")
     await call.answer()
 
-# === Опрос заявки ===
+# === Опрос заявки === (остался без изменений)
 @dp.message(Form.name)
 async def form_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
@@ -129,7 +134,14 @@ async def help(call):
 # === Вежливый fallback ===
 @dp.message()
 async def fallback(message: Message):
-    await message.answer(f"Привет, {hbold(message.from_user.first_name)}! Я рядом — расскажи, чем могу быть полезна 🧠")
+    name = message.from_user.first_name
+    replies = [
+        f"{name}, я с вами 🧠 Просто напишите, что нужно — и я постараюсь помочь.",
+        f"Хорошо, {name}, я всё читаю. Хотите обсудим ваш проект?",
+        f"Рада вас видеть, {name}! Чем могу быть полезна?",
+        f"Я здесь и слушаю, {name} 💬 Можете задать любой вопрос."
+    ]
+    await message.answer(random.choice(replies))
 
 if __name__ == "__main__":
     asyncio.run(dp.start_polling(bot))
