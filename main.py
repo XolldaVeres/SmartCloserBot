@@ -4,17 +4,10 @@ import asyncio
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import (
-    Message,
-    FSInputFile,
-    InputMediaPhoto,
-    InlineKeyboardMarkup,
-    InlineKeyboardButton
-)
+from aiogram.types import Message, FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.utils.markdown import hbold
 from openai import AsyncOpenAI
 
 load_dotenv()
@@ -35,72 +28,67 @@ class Form(StatesGroup):
     contacts = State()
     media = State()
 
-def start_keyboard():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
-        [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
-        [InlineKeyboardButton(text="📊 Почему это работает?", callback_data="why")],
-        [InlineKeyboardButton(text="💼 Услуги", callback_data="services")],
-        [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts"),
-         InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")],
-        [InlineKeyboardButton(text="❓ Помощь", callback_data="help")],
-    ])
+questions = {
+    Form.name: "❤️ Как к вам обращаться?\n(Например: Анна, Илья, «Команда ABC»)",
+    Form.business: "🧩 Что вы делаете?\n(Кратко: ниша, услуга, проект)",
+    Form.goal: "🎯 Что ожидаете от бота?\n(Пример: заявки, консультации, аналитика)",
+    Form.functions: "🔧 Какие функции важны?\n(Например: анкеты, кнопки, CRM-интеграция)",
+    Form.contacts: "📞 Как с вами связаться?\n(Telegram, номер, сайт, почта)",
+    Form.media: "📎 Хотите добавить пример или подробнее описать? (Фото, видео, голос, текст)"
+}
 
 @dp.message(F.text.lower() == "/start")
 async def cmd_start(message: Message):
     name = message.from_user.first_name
     photo = FSInputFile("images/photo2.jpg")
-    text = (
-        f"{hbold(f'✨ Привет, {name}!')} Я — <b>Элиан</b>, ваш Telegram‑ассистент 💌\n\n"
-        "Я помогу собирать заявки, отвечать на вопросы, подсказывать и вовлекать клиентов.\n"
-        "Просто напишите — и я подскажу с теплом 😊"
+    await message.answer_photo(
+        photo,
+        caption=(
+            f"✨ Привет, {name}! Я — Элиан, Telegram‑ассистент 💌\n\n"
+            "Собираю заявки, отвечаю на вопросы, помогаю клиентам.\n"
+            "Напишите мне — отвечу с теплом 😊"
+        ),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
+            [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
+            [InlineKeyboardButton(text="📊 Почему это работает?", callback_data="why")],
+            [InlineKeyboardButton(text="💼 Услуги", callback_data="services")],
+            [
+                InlineKeyboardButton(text="📞 Контакты", callback_data="contacts"),
+                InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")
+            ],
+            [InlineKeyboardButton(text="❓ Помощь", callback_data="help")]
+        ])
     )
-    await bot.send_photo(message.chat.id, photo=photo, caption=text, reply_markup=start_keyboard())
 
 @dp.callback_query(F.data == "start_form")
 async def start_form(call, state: FSMContext):
     await state.set_state(Form.name)
-    await call.message.answer("❤️ Как к вам обращаться?\n(Например: Анна, Илья, «Команда ABC»)")
+    await call.message.answer(questions[Form.name])
     await call.answer()
 
-@dp.message(Form.name)
-async def form_name(message: Message, state: FSMContext):
-    await state.update_data(name=message.text)
-    await state.set_state(Form.business)
-    await message.answer("🧩 Что вы делаете?\n(Кратко: ниша, услуга, проект)")
+@dp.message(Form.name, Form.business, Form.goal, Form.functions, Form.contacts, Form.media)
+async def handle_form(message: Message, state: FSMContext):
+    await state.update_data({(await state.get_state()).split(":")[-1]: message.text})
+    current = await state.get_state()
+    next_state = {
+        Form.name: Form.business,
+        Form.business: Form.goal,
+        Form.goal: Form.functions,
+        Form.functions: Form.contacts,
+        Form.contacts: Form.media,
+        Form.media: None
+    }[eval(current.split(":")[-1])]
 
-@dp.message(Form.business)
-async def form_business(message: Message, state: FSMContext):
-    await state.update_data(business=message.text)
-    await state.set_state(Form.goal)
-    await message.answer("🎯 Что ожидаете от бота?\n(Пример: заявки, консультации, аналитика)")
-
-@dp.message(Form.goal)
-async def form_goal(message: Message, state: FSMContext):
-    await state.update_data(goal=message.text)
-    await state.set_state(Form.functions)
-    await message.answer("🔧 Какие функции важны?\n(Например: анкеты, кнопки, CRM-интеграция)")
-
-@dp.message(Form.functions)
-async def form_functions(message: Message, state: FSMContext):
-    await state.update_data(functions=message.text)
-    await state.set_state(Form.contacts)
-    await message.answer("📞 Как с вами связаться?\n(Telegram, номер, сайт, почта)")
-
-@dp.message(Form.contacts)
-async def form_contacts(message: Message, state: FSMContext):
-    await state.update_data(contacts=message.text)
-    await state.set_state(Form.media)
-    await message.answer("📎 Хотите добавить пример или подробнее описать? (Фото, видео, голос, текст)")
-
-@dp.message(Form.media)
-async def form_finish(message: Message, state: FSMContext):
-    await state.update_data(media=message.text)
-    data = await state.get_data()
-    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
-    await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
-    await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
-    await state.clear()
+    if next_state:
+        await state.set_state(next_state)
+        await message.answer(questions[next_state])
+    else:
+        data = await state.get_data()
+        summary = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
+        await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
+        await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{summary}")
+        await state.clear()
 
 @dp.callback_query(F.data == "features")
 async def features(call):
@@ -123,7 +111,7 @@ async def why(call):
         "• Выглядит живым, вызывает доверие\n"
         "• Продаёт без давления\n"
         "• Вовлекает вместо «холодных» рассылок\n\n"
-        "Бот — это часть бренда. Он говорит тоном вашей команды, помогает, запоминается."
+        "Бот — это часть бренда. Он говорит с тоном вашей команды, помогает, запоминается."
     )
     await call.answer()
 
@@ -133,7 +121,7 @@ async def services(call):
         "💼 Услуги и цены:\n\n"
         "• Простой бот с заявкой: 5 000 – 10 000 ₽\n"
         "• Бот с рассылкой, квизами, CRM: 20 000 – 50 000 ₽\n"
-        "• Полный под ключ — с дизайном, ИИ и сопровождением: от 60 000 ₽\n\n"
+        "• Полный под ключ: с дизайном, ИИ и сопровождением — обсуждается индивидуально 💎\n\n"
         "Напишите — подберём лучшее под ваш запрос!"
     )
     await call.answer()
@@ -145,15 +133,7 @@ async def contacts(call):
 
 @dp.callback_query(F.data == "feedback")
 async def feedback(call):
-    folder = "images/reviews"
-    files = sorted([f for f in os.listdir(folder) if f.endswith(".jpg")])
-    media = [InputMediaPhoto(media=FSInputFile(f"{folder}/{f}")) for f in files]
-
-    if media:
-        await bot.send_media_group(call.message.chat.id, media)
-    else:
-        await call.message.answer("Пока нет отзывов 🙏")
-
+    await call.message.answer("❤️ Скоро добавим отзывы довольных клиентов!")
     await call.answer()
 
 @dp.callback_query(F.data == "help")
@@ -161,40 +141,34 @@ async def help(call):
     await call.message.answer("💬 Если что-то неясно — я помогу! Просто напишите.")
     await call.answer()
 
-async def gpt_answer(user: Message):
-    name = user.from_user.first_name
-    sys = (
-        "Ты — Элиан, дружелюбный Telegram‑ассистент. "
-        "Отвечай тепло, по делу, как человек. "
-        "Ограничься до 3 абзацев и максимум 200 слов. "
-        f"Обращайся по имени: {name}."
-    )
+async def gpt_answer(message: Message):
+    name = message.from_user.first_name
+    user_input = message.text
+    max_tokens = 300 if len(user_input) > 100 else 200
+
     try:
-        resp = await openai_client.chat.completions.create(
+        completion = await openai_client.chat.completions.create(
             model="gpt-3.5-turbo",
             messages=[
-                {"role": "system", "content": sys},
-                {"role": "user", "content": user.text}
+                {"role": "system", "content": f"Ты — Элиан, Telegram‑ассистент. Пиши тепло, красиво, как человек. Не длинно. Обращайся по имени: {name}."},
+                {"role": "user", "content": user_input}
             ],
-            max_tokens=200,
+            max_tokens=max_tokens,
             temperature=0.8,
-            n=1
         )
-        return resp.choices[0].message.content.strip()
-    except Exception as e:
-        logging.error(f"GPT Error: {e}")
-        return "⚠️ Сейчас не могу ответить, попробуйте позже."
+        return completion.choices[0].message.content.strip()
+    except Exception:
+        return "Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз."
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
     if await state.get_state():
         return
-    text = message.text.lower()
-    skip = any(k in text for k in ["я хочу", "начать", "заявка", "кнопки", "продолжить"])
+    skip = any(k in message.text.lower() for k in ["заявка", "начать", "кнопки", "продолжить"])
     if skip:
         return
-    answer = await gpt_answer(message)
-    await message.answer(answer)
+    reply = await gpt_answer(message)
+    await message.answer(reply)
 
 if __name__ == "__main__":
     asyncio.run(dp.start_polling(bot))
