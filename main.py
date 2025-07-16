@@ -4,14 +4,12 @@ import asyncio
 import openai
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import (Message, FSInputFile,
-                           InlineKeyboardButton, InlineKeyboardMarkup)
+from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.utils.markdown import hbold
 from dotenv import load_dotenv
-import random
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -95,7 +93,7 @@ async def form_contacts(message: Message, state: FSMContext):
 async def form_finish(message: Message, state: FSMContext):
     await state.update_data(media=message.text)
     data = await state.get_data()
-    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k,v in data.items())
+    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
     await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
     await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
     await state.clear()
@@ -135,34 +133,33 @@ async def gpt_answer(user: Message):
         "Ограничься до 3 абзацев и максимум 200 слов. "
         f"Используй имя {name} и обращайся лично."
     )
-    resp = openai.ChatCompletion.create(
-        model="gpt-3.5-turbo",
-        messages=[
-            {"role":"system","content":sys},
-            {"role":"user","content":user.text}
-        ],
-        max_tokens=200,
-        temperature=0.8,
-        n=1
-    )
-    return resp.choices[0].message.content.strip()
+    try:
+        resp = openai.ChatCompletion.create(
+            model="gpt-3.5-turbo",
+            messages=[
+                {"role": "system", "content": sys},
+                {"role": "user", "content": user.text}
+            ],
+            max_tokens=200,
+            temperature=0.8,
+            n=1
+        )
+        return resp.choices[0].message.content.strip()
+    except Exception as e:
+        logging.exception("Ошибка при запросе к OpenAI")
+        raise
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
     if await state.get_state():
-        return  # в процессе формы — не дергаем GPT
-    text = message.text.lower()
-    skip = False
-    for k in ["я хочу", "начать", "заявка", "кнопки", "продолжить"]:
-        if k in text:
-            skip = True
-    if skip:
+        return
+    if not message.text or len(message.text.strip()) < 2:
         return
     try:
         answer = await gpt_answer(message)
         await message.answer(answer)
     except Exception:
-        await message.answer("Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз.")
+        await message.answer("😔 Упс, что-то пошло не так. Попробуйте позже.")
 
 if __name__ == "__main__":
     asyncio.run(dp.start_polling(bot))
