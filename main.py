@@ -1,6 +1,7 @@
 import os
 import logging
 import asyncio
+import openai
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
@@ -9,7 +10,6 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.utils.markdown import hbold
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -19,7 +19,7 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
-client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+openai.api_key = OPENAI_API_KEY
 
 class Form(StatesGroup):
     name = State()
@@ -33,7 +33,8 @@ def start_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
         [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
-        [InlineKeyboardButton(text="📦 Услуги", callback_data="services")],
+        [InlineKeyboardButton(text="📊 Почему это работает?", callback_data="why")],
+        [InlineKeyboardButton(text="💼 Услуги", callback_data="services")],
         [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts"),
          InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")],
         [InlineKeyboardButton(text="❓ Помощь", callback_data="help")],
@@ -44,13 +45,9 @@ async def cmd_start(message: Message):
     name = message.from_user.first_name
     photo = FSInputFile("images/photo2.jpg")
     text = (
-        f"{hbold(f'✨ Привет, {name}!')} Я — <b>Элиан</b>, ваш живой Telegram‑ассистент 💌\n\n"
-        "Я помогаю:\n"
-        "• собирать заявки\n"
-        "• предлагать решения\n"
-        "• вести искренний диалог\n"
-        "• выглядеть как часть вашей команды\n\n"
-        "Пишите, задавайте вопросы — я рядом 😊"
+        f"{hbold(f'✨ Привет, {name}!')} Я — <b>Элиан</b>, ваш Telegram‑ассистент 💌\n\n"
+        "Я помогу собрать заявки, подсказать решение и просто быть рядом, как часть вашей команды.\n"
+        "Пишите в любое время — отвечу с теплом 😊"
     )
     await bot.send_photo(message.chat.id, photo=photo, caption=text, reply_markup=start_keyboard())
 
@@ -94,7 +91,7 @@ async def form_contacts(message: Message, state: FSMContext):
 async def form_finish(message: Message, state: FSMContext):
     await state.update_data(media=message.text)
     data = await state.get_data()
-    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k,v in data.items())
+    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
     await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
     await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
     await state.clear()
@@ -111,14 +108,27 @@ async def features(call):
     )
     await call.answer()
 
+@dp.callback_query(F.data == "why")
+async def why(call):
+    await call.message.answer(
+        "📊 Почему Telegram‑бот — это выгодно?\n\n"
+        "• Автоматизирует 80% общения\n"
+        "• Обрабатывает заявки 24/7\n"
+        "• Выглядит живым, вызывает доверие\n"
+        "• Продаёт без давления\n"
+        "• Вовлекает вместо «холодных» рассылок\n\n"
+        "Бот — это часть бренда. Он говорит с тоном вашей команды, помогает, запоминается."
+    )
+    await call.answer()
+
 @dp.callback_query(F.data == "services")
 async def services(call):
     await call.message.answer(
-        "💼 <b>Услуги и цены:</b>\n\n"
-        "• Простой бот для заявок: 5 000–10 000 ₽\n"
-        "• Бот с рассылкой, квизами, CRM: 20 000–50 000 ₽\n"
-        "• Под ключ с дизайном, ИИ и сопровождением — обсуждается индивидуально 💎\n\n"
-        "Напишите, и подберём лучшее под ваш запрос!"
+        "💼 Услуги и цены:\n\n"
+        "• Простой бот с заявкой: 5 000 – 10 000 ₽\n"
+        "• Бот с рассылкой, квизами, CRM: 20 000 – 50 000 ₽\n"
+        "• Полный под ключ: с дизайном, ИИ и сопровождением — обсуждается индивидуально 💎\n\n"
+        "Напишите — подберём лучшее под ваш запрос!"
     )
     await call.answer()
 
@@ -143,38 +153,33 @@ async def gpt_answer(user: Message):
         "Ты — Элиан, дружелюбный Telegram‑ассистент. "
         "Отвечай тепло, по делу, как человек. "
         "Ограничься до 3 абзацев и максимум 200 слов. "
-        f"Используй имя {name} и обращайся лично."
+        f"Обращайся по имени: {name}."
     )
-
-    try:
-        response = await client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": sys},
-                {"role": "user", "content": user.text}
-            ],
-            max_tokens=500,
-            temperature=0.8,
-            n=1,
-        )
-        return response.choices[0].message.content.strip()
-    except Exception as e:
-        logging.error(f"Ошибка GPT: {e}")
-        return "Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз."
+    resp = openai.ChatCompletion.create(
+        model="gpt-3.5-turbo",
+        messages=[
+            {"role": "system", "content": sys},
+            {"role": "user", "content": user.text}
+        ],
+        max_tokens=200,
+        temperature=0.8,
+        n=1
+    )
+    return resp.choices[0].message.content.strip()
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
     if await state.get_state():
         return
     text = message.text.lower()
-    skip = False
-    for k in ["я хочу", "начать", "заявка", "кнопки", "продолжить"]:
-        if k in text:
-            skip = True
+    skip = any(k in text for k in ["я хочу", "начать", "заявка", "кнопки", "продолжить"])
     if skip:
         return
-    answer = await gpt_answer(message)
-    await message.answer(answer)
+    try:
+        answer = await gpt_answer(message)
+        await message.answer(answer)
+    except Exception:
+        await message.answer("Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз.")
 
 if __name__ == "__main__":
     asyncio.run(dp.start_polling(bot))
