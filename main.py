@@ -181,26 +181,31 @@ async def gpt_answer(user: Message):
         " Не повторяйся. Максимум 300 символов."
         f" Обращайся по имени: {name}."
     )
-    resp = openai.ChatCompletion.create(
-        model="gpt-3.5-turbo",
-        messages=[
-            {"role": "system", "content": sys},
-            {"role": "user", "content": user.text}
-        ],
-        max_tokens=300,
-        temperature=0.85,
-        n=1
-    )
-    return resp.choices[0].message.content.strip()
+    try:
+        loop = asyncio.get_running_loop()
+        resp = await loop.run_in_executor(None, lambda: openai.ChatCompletion.create(
+            model="gpt-3.5-turbo",
+            messages=[
+                {"role": "system", "content": sys},
+                {"role": "user", "content": user.text}
+            ],
+            max_tokens=300,
+            temperature=0.85,
+            n=1
+        ))
+        return resp.choices[0].message.content.strip()
+    except Exception as e:
+        logging.error(f"Ошибка OpenAI: {e}")
+        return None
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
     if await state.get_state():
         return
-    try:
-        answer = await gpt_answer(message)
+    answer = await gpt_answer(message)
+    if answer:
         await message.answer(answer)
-    except Exception:
+    else:
         await message.answer("Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз.")
 
 if __name__ == "__main__":
