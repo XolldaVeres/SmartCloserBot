@@ -1,4 +1,5 @@
 import os
+import json
 import logging
 import asyncio
 from dotenv import load_dotenv
@@ -21,6 +22,8 @@ bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
 openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
+MEMORY_FILE = "memory.json"
+
 class Form(StatesGroup):
     name = State()
     business = State()
@@ -28,6 +31,26 @@ class Form(StatesGroup):
     functions = State()
     contacts = State()
     media = State()
+
+def load_memory():
+    if not os.path.exists(MEMORY_FILE):
+        return {}
+    with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def save_memory(data):
+    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+def remember_user(user_id: int, name: str):
+    memory = load_memory()
+    if str(user_id) not in memory:
+        memory[str(user_id)] = {"name": name}
+        save_memory(memory)
+
+def get_user_name(user_id: int):
+    memory = load_memory()
+    return memory.get(str(user_id), {}).get("name")
 
 def start_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -44,6 +67,7 @@ def start_keyboard():
 @dp.message(F.text.lower() == "/start")
 async def cmd_start(message: Message):
     name = message.from_user.first_name
+    remember_user(message.from_user.id, name)
     photo = FSInputFile("images/photo2.jpg")
     text = (
         f"{hbold(f'✨ Привет, {name}!')} Я — Элиан, Telegram-ассистент с характером 🤍\n\n"
@@ -62,6 +86,7 @@ async def start_form(call, state: FSMContext):
 @dp.message(Form.name)
 async def form_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
+    remember_user(message.from_user.id, message.text)
     await state.set_state(Form.business)
     await message.answer("🧩 Что вы делаете?\n(Кратко: ниша, услуга, проект)")
 
@@ -172,7 +197,9 @@ async def help(call):
     await call.answer()
 
 async def gpt_answer(message: Message):
-    name = message.from_user.first_name
+    user_id = message.from_user.id
+    user_input = message.text
+    name = get_user_name(user_id) or message.from_user.first_name
     prompt = (
         f"Ты — Элиан, Telegram‑ассистент. Пиши тепло, живо, по-человечески. "
         f"Без шаблонов, максимум 300 символов. Можно с лёгким юмором или поддержкой. "
@@ -183,7 +210,7 @@ async def gpt_answer(message: Message):
             model="gpt-3.5-turbo",
             messages=[
                 {"role": "system", "content": prompt},
-                {"role": "user", "content": message.text}
+                {"role": "user", "content": user_input}
             ],
             max_tokens=300,
             temperature=0.85,
@@ -197,6 +224,7 @@ async def gpt_answer(message: Message):
 async def handle_all(message: Message, state: FSMContext):
     if await state.get_state():
         return
+    remember_user(message.from_user.id, message.from_user.first_name)
     reply = await gpt_answer(message)
     await message.answer(reply)
 
