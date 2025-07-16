@@ -2,7 +2,6 @@ import os
 import logging
 import asyncio
 import openai
-from pathlib import Path
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
@@ -35,6 +34,7 @@ def start_keyboard():
         [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
         [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
         [InlineKeyboardButton(text="📊 Почему это работает?", callback_data="why")],
+        [InlineKeyboardButton(text="🏆 Истории успеха", callback_data="success")],
         [InlineKeyboardButton(text="💼 Услуги", callback_data="services")],
         [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts"),
          InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")],
@@ -140,17 +140,23 @@ async def contacts(call):
 
 @dp.callback_query(F.data == "feedback")
 async def feedback(call):
-    folder_path = "images/reviews"
-    try:
-        files = sorted(Path(folder_path).glob("*.jpg"))
-        if not files:
-            await call.message.answer("❤️ Пока нет отзывов, но они скоро появятся!")
-        else:
-            media = [InputMediaPhoto(media=FSInputFile(str(f))) for f in files]
-            await bot.send_media_group(chat_id=call.message.chat.id, media=media)
-    except Exception as e:
-        await call.message.answer("⚠️ Не удалось загрузить отзывы. Попробуйте позже.")
-        logging.exception("Ошибка при отправке отзывов:")
+    files = os.listdir("images/reviews")
+    media = [InputMediaPhoto(media=FSInputFile(f"images/reviews/{f}")) for f in files if f.lower().endswith(".jpg")]
+    if media:
+        await bot.send_media_group(call.message.chat.id, media)
+    else:
+        await call.message.answer("Отзывов пока нет. Скоро добавим!")
+    await call.answer()
+
+@dp.callback_query(F.data == "success")
+async def success(call):
+    await call.message.answer(
+        "🏆 Истории успеха клиентов:\n\n"
+        "• Ирина, коуч — стартовала без опыта, сейчас продаёт пакеты на 40К+\n"
+        "• Виталий, 22 года — сделал бота, ведёт уже 4 проекта\n"
+        "• Марина, эксперт — бот даёт заявки каждую неделю\n\n"
+        "И ты можешь. Главное — начать 🚀"
+    )
     await call.answer()
 
 @dp.callback_query(F.data == "help")
@@ -166,17 +172,20 @@ async def gpt_answer(user: Message):
         "Ограничься до 3 абзацев и максимум 200 слов. "
         f"Обращайся по имени: {name}."
     )
-    resp = openai.ChatCompletion.create(
-        model="gpt-3.5-turbo",
-        messages=[
-            {"role": "system", "content": sys},
-            {"role": "user", "content": user.text}
-        ],
-        max_tokens=200,
-        temperature=0.8,
-        n=1
-    )
-    return resp.choices[0].message.content.strip()
+    try:
+        resp = openai.ChatCompletion.create(
+            model="gpt-3.5-turbo",
+            messages=[
+                {"role": "system", "content": sys},
+                {"role": "user", "content": user.text}
+            ],
+            max_tokens=200,
+            temperature=0.8,
+            n=1
+        )
+        return resp.choices[0].message.content.strip()
+    except Exception:
+        return "Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз."
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
@@ -186,11 +195,8 @@ async def handle_all(message: Message, state: FSMContext):
     skip = any(k in text for k in ["я хочу", "начать", "заявка", "кнопки", "продолжить"])
     if skip:
         return
-    try:
-        answer = await gpt_answer(message)
-        await message.answer(answer)
-    except Exception:
-        await message.answer("Прости, возникла ошибка в моём сердце 😔 Попробуй ещё раз.")
+    answer = await gpt_answer(message)
+    await message.answer(answer)
 
 if __name__ == "__main__":
     asyncio.run(dp.start_polling(bot))
