@@ -91,11 +91,26 @@ async def form_contacts(message: Message, state: FSMContext):
 
 @dp.message(Form.media)
 async def form_finish(message: Message, state: FSMContext):
-    await state.update_data(media=message.text)
+    await state.update_data(media=message.text if message.text else "—")
     data = await state.get_data()
     result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
+
     await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
     await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
+
+    # Фото (если приложено)
+    if message.photo:
+        photo = message.photo[-1]
+        await bot.send_photo(OWNER_ID, photo.file_id, caption="📎 Фото из заявки")
+    elif message.media_group_id:
+        media_group = []
+        messages = [message]
+        for msg in messages:
+            if msg.photo:
+                media_group.append(InputMediaPhoto(media=msg.photo[-1].file_id))
+        if media_group:
+            await bot.send_media_group(OWNER_ID, media_group)
+
     await state.clear()
 
 @dp.callback_query(F.data == "features")
@@ -118,8 +133,7 @@ async def why(call):
         "• Обрабатывает заявки 24/7\n"
         "• Выглядит живым, вызывает доверие\n"
         "• Продаёт без давления\n"
-        "• Вовлекает вместо «холодных» рассылок\n\n"
-        "Бот — это часть бренда. Он говорит с тоном вашей команды, помогает, запоминается."
+        "• Вовлекает вместо «холодных» рассылок"
     )
     await call.answer()
 
@@ -129,8 +143,7 @@ async def success(call):
         "🏆 Истории успеха:\n\n"
         "• Клиент с автоуслугами стал получать в 5 раз больше обращений\n"
         "• Консультанту бот экономит 20+ часов в неделю\n"
-        "• Бизнес с нуля — получил первых клиентов через ИИ‑бота\n\n"
-        "Каждый старт — это шанс. Даже если нет опыта — главное начать."
+        "• Бизнес с нуля — получил первых клиентов через ИИ‑бота"
     )
     await call.answer()
 
@@ -140,8 +153,7 @@ async def services(call):
         "💼 Услуги и цены:\n\n"
         "• Простой бот с заявкой: 5 000 – 10 000 ₽\n"
         "• Бот с рассылкой, квизами, CRM: 20 000 – 50 000 ₽\n"
-        "• Полный под ключ: с дизайном, ИИ и сопровождением — обсуждается индивидуально 💎\n\n"
-        "Напишите — подберём лучшее под ваш запрос!"
+        "• Полный под ключ: с дизайном, ИИ и сопровождением — индивидуально 💎"
     )
     await call.answer()
 
