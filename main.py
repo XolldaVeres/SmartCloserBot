@@ -1,14 +1,14 @@
 import os
 import logging
 import asyncio
+import json
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputFile
+from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.utils.markdown import hbold
 from openai import AsyncOpenAI
 
 load_dotenv()
@@ -20,6 +20,19 @@ logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
 openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+
+MEMORY_FILE = "memory.json"
+def load_memory():
+    if not os.path.exists(MEMORY_FILE):
+        return {}
+    with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def save_memory(memory):
+    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(memory, f, ensure_ascii=False, indent=2)
+
+memory = load_memory()
 
 class Form(StatesGroup):
     name = State()
@@ -43,15 +56,21 @@ def start_keyboard():
 
 @dp.message(F.text.lower() == "/start")
 async def cmd_start(message: Message):
-    name = message.from_user.first_name or message.from_user.username or "друг"
+    user_id = str(message.from_user.id)
+    name = message.from_user.first_name or message.from_user.username
+    remembered = memory.get(user_id)
+    if not remembered:
+        memory[user_id] = {"name": name, "preferences": []}
+        save_memory(memory)
     photo = FSInputFile("images/photo2.jpg")
-    text = (
-        f"{hbold(f'✨ Привет, {name}!')} Я — Элиан, Telegram-ассистент с характером 🤍\n\n"
-        "Я не просто бот — я как часть вашей команды. Умею слушать, подсказывать, собирать заявки и говорить по делу теплом и вниманием.\n"
-        "Иногда шучу, иногда грущу, но всегда рядом. 🎭\n\n"
-        "Готова обсудить идеи, настроить под ваш стиль и быть полезной на 200%!"
-    )
-    await bot.send_photo(message.chat.id, photo=photo, caption=text, reply_markup=start_keyboard())
+    intro = (f"✨ Привет, {name}! Я — Элиан, Telegram‑ассистентка 🤍\n\n"
+             "Я не просто бот — я как часть вашей команды. Умею слушать, подсказывать, собирать заявки и говорить по делу теплом и вниманием.\n"
+             "Иногда шучу, иногда грущу, но всегда рядом. 🎭\n\n"
+             "Готова обсудить идеи, настроить под ваш стиль и быть полезной на 200%!")
+    if not remembered:
+        await bot.send_photo(message.chat.id, photo=photo, caption=intro, reply_markup=start_keyboard())
+    else:
+        await message.answer("С возвращением, я снова рядом 🌟", reply_markup=start_keyboard())
 
 @dp.callback_query(F.data == "start_form")
 async def start_form(call, state: FSMContext):
@@ -91,97 +110,30 @@ async def form_contacts(message: Message, state: FSMContext):
 
 @dp.message(Form.media)
 async def form_finish(message: Message, state: FSMContext):
-    media_content = message.text or message.caption or "(медиа)"
-    await state.update_data(media=media_content)
+    user_id = message.from_user.id
     data = await state.get_data()
-    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
-    await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
-    await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
+    media_group = []
     if message.photo:
-        await bot.send_photo(OWNER_ID, photo=message.photo[-1].file_id)
+        for p in message.photo:
+            media_group.append(InputMediaPhoto(media=p.file_id))
     elif message.video:
-        await bot.send_video(OWNER_ID, video=message.video.file_id)
+        media_group.append(InputMediaVideo(media=message.video.file_id))
+    result_text = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
+    await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
+    if media_group:
+        await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result_text}")
+        await bot.send_media_group(OWNER_ID, media=media_group)
+    else:
+        await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result_text}")
     await state.clear()
 
-@dp.callback_query(F.data == "features")
-async def features(call):
-    await call.message.answer(
-        "✨ Я могу:\n"
-        "• Принимать заявки\n"
-        "• Вести диалог\n"
-        "• Интегрировать CRM и рассылки\n"
-        "• Давать отчёты и вовлекать через квизы\n\n"
-        "Напишите, если хотите обсудить конкретно 📩"
-    )
-    await call.answer()
-
-@dp.callback_query(F.data == "why")
-async def why(call):
-    await call.message.answer(
-        "📊 Почему Telegram‑бот — это выгодно?\n\n"
-        "• Автоматизирует 80% общения\n"
-        "• Обрабатывает заявки 24/7\n"
-        "• Выглядит живым, вызывает доверие\n"
-        "• Продаёт без давления\n"
-        "• Вовлекает вместо «холодных» рассылок\n\n"
-        "Бот — это часть бренда. Он говорит с тоном вашей команды, помогает, запоминается."
-    )
-    await call.answer()
-
-@dp.callback_query(F.data == "success")
-async def success(call):
-    await call.message.answer(
-        "🏆 Истории успеха:\n\n"
-        "• Клиент с автоуслугами стал получать в 5 раз больше обращений\n"
-        "• Консультанту бот экономит 20+ часов в неделю\n"
-        "• Бизнес с нуля — получил первых клиентов через ИИ‑бота\n\n"
-        "Каждый старт — это шанс. Даже если нет опыта — главное начать."
-    )
-    await call.answer()
-
-@dp.callback_query(F.data == "services")
-async def services(call):
-    await call.message.answer(
-        "💼 Услуги и цены:\n\n"
-        "• Простой бот с заявкой: 5 000 – 10 000 ₽\n"
-        "• Бот с рассылкой, квизами, CRM: 20 000 – 50 000 ₽\n"
-        "• Полный под ключ: с дизайном, ИИ и сопровождением — обсуждается индивидуально 💎\n\n"
-        "Напишите — подберём лучшее под ваш запрос!"
-    )
-    await call.answer()
-
-@dp.callback_query(F.data == "contacts")
-async def contacts(call):
-    await call.message.answer("📱 Telegram: @your_manager\n📞 Номер: 89990804597")
-    await call.answer()
-
-@dp.callback_query(F.data == "feedback")
-async def feedback(call):
-    try:
-        photos = []
-        folder = "images/reviews"
-        for filename in os.listdir(folder):
-            if filename.lower().endswith(".jpg"):
-                photos.append(InputMediaPhoto(media=FSInputFile(os.path.join(folder, filename))))
-        if photos:
-            await bot.send_media_group(call.message.chat.id, media=photos)
-        else:
-            await call.message.answer("Пока нет отзывов, но скоро добавим 💬")
-    except Exception:
-        await call.message.answer("Пока нет отзывов, но скоро добавим 💬")
-    await call.answer()
-
-@dp.callback_query(F.data == "help")
-async def help(call):
-    await call.message.answer("💬 Если что-то неясно — я помогу! Просто напишите.")
-    await call.answer()
-
 async def gpt_answer(message: Message):
-    name = message.from_user.first_name or message.from_user.username or "друг"
+    user_id = str(message.from_user.id)
+    user = memory.get(user_id, {})
+    name = user.get("name") or message.from_user.first_name or message.from_user.username
     prompt = (
-        f"Ты — Элиан, Telegram‑ассистент. Пиши тепло, живо, по‑человечески. "
-        f"Без шаблонов, максимум 300 символов. Не повторяй привет, если уже был диалог. "
-        f"Обращайся по имени: {name}."
+        f"Ты — Элиан, Telegram‑ассистентка. Говори мягко, с заботой, можно с юмором.\n"
+        f"Обращайся по имени: {name}. Отвечай тепло, но по делу. Не используй мужскую форму.\n"
     )
     try:
         response = await openai_client.chat.completions.create(
@@ -196,7 +148,7 @@ async def gpt_answer(message: Message):
         return response.choices[0].message.content.strip()
     except Exception as e:
         logging.error(f"Ошибка GPT: {e}")
-        return "💔 Возникла ошибка, но я уже чиню своё сердце. Попробуй ещё раз."
+        return "Прости, я что-то запуталась 💫 Попробуй снова, пожалуйста."
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
