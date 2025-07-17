@@ -5,7 +5,7 @@ import json
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, CallbackQuery, InputMediaPhoto, InputMediaVideo
+from aiogram.types import Message, FSInputFile, CallbackQuery, InputMediaPhoto, InputMediaVideo, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -52,6 +52,12 @@ def update_user_memory(user_id, key, value):
 
 def get_user_memory(user_id):
     return read_memory().get(str(user_id), {})
+
+def start_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📨 Оставить заявку", callback_data="start_form")],
+        [InlineKeyboardButton(text="📲 Мои контакты", url="https://t.me/CVmorion")]
+    ])
 
 @dp.message(F.text.lower() == "/start")
 async def cmd_start(message: Message):
