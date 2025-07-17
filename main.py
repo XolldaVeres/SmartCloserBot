@@ -113,11 +113,13 @@ async def form_finish(message: Message, state: FSMContext):
     result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
     await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
     await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
-    if message.photo:
+
+    if message.media_group_id:
+        album = [InputMediaPhoto(media=photo.file_id) for photo in message.photo]
+        await bot.send_media_group(OWNER_ID, media=album)
+    elif message.photo:
         await bot.send_photo(OWNER_ID, message.photo[-1].file_id, caption="📎 Фото из заявки")
-    elif message.media_group_id:
-        media = [InputMediaPhoto(media=message.photo[-1].file_id)]
-        await bot.send_media_group(OWNER_ID, media)
+
     await state.clear()
 
 @dp.callback_query(F.data == "features")
@@ -170,46 +172,41 @@ async def gpt_answer(message: Message, state: FSMContext):
     user_data = memory.get(user_id, {})
     name = user_data.get("name", message.from_user.first_name)
 
-    # интересы
     text_lower = message.text.lower()
+    interests = user_data.get("interests", [])
+
     if text_lower in ["что я люблю", "что я люблю?"]:
-        interests = user_data.get("interests", [])
         if interests:
             await message.answer(f"Ты рассказывал(а), что любишь: {', '.join(interests)} 🧡")
         else:
             await message.answer("Ты пока не делился интересами. Расскажешь, что тебе нравится? 😊")
         return
 
-    interests = user_data.get("interests", [])
-    for keyword in ["море", "космос", "кофе", "музыка", "юмор", "бот"]:
-        if keyword in text_lower and keyword not in interests:
-            interests.append(keyword)
+    for word in text_lower.split():
+        if word.isalpha() and word not in interests and len(word) > 4:
+            interests.append(word)
             user_data["interests"] = interests
-            memory[user_id] = user_data
-            save_memory(memory)
+
+    memory[user_id] = user_data
+    save_memory(memory)
 
     prompt = (
-        f"Ты — Элиан, Telegram-ассистентка. Пиши в женском роде: рада, готова, помогу. "
-        f"Говори с теплом, умом и лёгким юмором. "
-        f"Имя собеседника: {name}. "
-        f"Вот интересы: {', '.join(interests)}. "
-        f"Будь живой, не повторяйся, не говори снова 'привет'."
+        f"Ты — Элиан, Telegram-ассистентка. Пиши в женском роде. Будь тёплой, умной, иногда шути. "
+        f"Не повторяй 'привет'. Имя: {name}. Интересы: {', '.join(interests)}."
     )
 
     try:
         r = await openai_client.chat.completions.create(
             model="gpt-3.5-turbo",
-            messages=[
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": message.text}
-            ],
+            messages=[{"role": "system", "content": prompt},
+                      {"role": "user", "content": message.text}],
             max_tokens=300,
             temperature=0.88
         )
         await message.answer(r.choices[0].message.content.strip())
     except Exception as e:
         logging.error(f"GPT ошибка: {e}")
-        await message.answer("Что-то пошло не так 😔 Попробуем ещё раз чуть позже.")
+        await message.answer("Ой… что-то пошло не так 😔 Попробуем чуть позже.")
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
