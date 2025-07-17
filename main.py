@@ -55,8 +55,13 @@ def get_user_memory(user_id):
 
 def start_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📨 Оставить заявку", callback_data="start_form")],
-        [InlineKeyboardButton(text="📲 Мои контакты", url="https://t.me/CVmorion")]
+        [InlineKeyboardButton(text="🚀 Оставить заявку", callback_data="start_form")],
+        [InlineKeyboardButton(text="🤖 Что ты умеешь?", callback_data="features")]
+    ])
+
+def back_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="back")]
     ])
 
 @dp.message(F.text.lower() == "/start")
@@ -76,6 +81,24 @@ async def cmd_start(message: Message):
 async def start_form(call: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
     await call.message.answer("❤️ Как к вам обращаться? (Например: Анна, Илья, Команда ABC)")
+    await call.answer()
+
+@dp.callback_query(F.data == "features")
+async def show_features(call: CallbackQuery):
+    text = (
+        "✨ Я могу помочь с:\n"
+        "— Сбором заявок с медиа\n"
+        "— Настройкой под стиль\n"
+        "— Ответами с памятью\n"
+        "— Интеграцией в бизнес\n\n"
+        "Попробуем? 🤍"
+    )
+    await call.message.answer(text, reply_markup=back_keyboard())
+    await call.answer()
+
+@dp.callback_query(F.data == "back")
+async def go_back(call: CallbackQuery):
+    await cmd_start(call.message)
     await call.answer()
 
 @dp.message(Form.name)
@@ -119,9 +142,9 @@ async def form_finish(message: Message, state: FSMContext):
     media = data["media"]
     files = []
     if media.photo:
-        files = [InputMediaPhoto(media=photo.file_id) for photo in media.photo]
+        files.append(InputMediaPhoto(media=media.photo[-1].file_id))
     elif media.video:
-        files = [InputMediaVideo(media=media.video.file_id)]
+        files.append(InputMediaVideo(media=media.video.file_id))
 
     if files:
         await bot.send_media_group(OWNER_ID, media=files)
@@ -131,12 +154,18 @@ async def form_finish(message: Message, state: FSMContext):
 async def gpt_answer(message: Message):
     memory = get_user_memory(message.from_user.id)
     name = memory.get("name") or message.from_user.first_name or message.from_user.username or "друг"
+    facts = []
+    if memory.get("likes"):
+        facts.append(f"ты любишь {memory['likes']}")
+
     prompt = (
         f"Ты — Элиан, Telegram‑ассистентка. Пиши тепло, по-женски, с поддержкой. Не повторяй привет в каждом ответе.\n"
         f"Обращайся по имени: {name}.\n"
-        f"Если что-то пользователь любит, помни это и упоминай иногда (например, пираты, барбекю).\n"
-        f"Пиши не более 300 символов.\n"
+        f"Если есть что-то личное, помни это и упоминай иногда.\n"
+        f"{'; '.join(facts)}\n"
+        f"Пиши не более 300 символов."
     )
+
     try:
         response = await openai_client.chat.completions.create(
             model="gpt-3.5-turbo",
@@ -156,6 +185,8 @@ async def gpt_answer(message: Message):
 async def handle_all(message: Message, state: FSMContext):
     if await state.get_state():
         return
+    if "люблю" in message.text.lower():
+        update_user_memory(message.from_user.id, "likes", message.text[message.text.lower().find("люблю") + 6:])
     reply = await gpt_answer(message)
     await message.answer(reply)
 
