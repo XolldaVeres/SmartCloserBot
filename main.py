@@ -91,11 +91,12 @@ async def finish_form(message: Message, state: FSMContext):
 
     text = (
         "<b>Новая заявка:</b>\n"
-        f"<b>Имя:</b> {data.get('name')}\n"
-        f"<b>Проект:</b> {data.get('business')}\n"
-        f"<b>Цель:</b> {data.get('goal')}\n"
-        f"<b>Функции:</b> {data.get('functions')}\n"
-        f"<b>Контакты:</b> {data.get('contacts')}"
+        f"<b>Name:</b> {data.get('name')}\n"
+        f"<b>Business:</b> {data.get('business')}\n"
+        f"<b>Goal:</b> {data.get('goal')}\n"
+        f"<b>Functions:</b> {data.get('functions')}\n"
+        f"<b>Contacts:</b> {data.get('contacts')}\n"
+        f"<b>Media:</b> {data.get('comment') if data.get('comment') else '—'}"
     )
 
     media = data.get("media", [])
