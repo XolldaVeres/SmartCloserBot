@@ -1,28 +1,37 @@
 import os
 import json
-import logging
-import asyncio
-from dotenv import load_dotenv
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, F, types
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
-from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import FSInputFile, InputMediaPhoto
+from aiogram.utils.markdown import hbold
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.utils.markdown import hbold
-from openai import AsyncOpenAI
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram import Router
+from openai import OpenAI
+from dotenv import load_dotenv
 
 load_dotenv()
+
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = int(os.getenv("OWNER_ID"))
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
-logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
-openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+router = Router()
+dp.include_router(router)
 
-MEMORY_FILE = "memory.json"
+client = OpenAI(api_key=OPENAI_API_KEY)
+
+memory_file = "memory.json"
+if not os.path.exists(memory_file):
+    with open(memory_file, "w") as f:
+        json.dump({}, f)
+
+with open(memory_file, "r") as f:
+    user_memory = json.load(f)
+
 
 class Form(StatesGroup):
     name = State()
@@ -32,187 +41,136 @@ class Form(StatesGroup):
     contacts = State()
     media = State()
 
-def start_keyboard():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
-        [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
-        [InlineKeyboardButton(text="📊 Почему это работает?", callback_data="why")],
-        [InlineKeyboardButton(text="📈 Истории успеха", callback_data="success")],
-        [InlineKeyboardButton(text="💼 Услуги", callback_data="services")],
-        [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts"),
-         InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")],
-        [InlineKeyboardButton(text="❓ Помощь", callback_data="help")],
-    ])
 
-def load_memory():
-    if os.path.exists(MEMORY_FILE):
-        with open(MEMORY_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {}
+@router.message(F.text == "/start")
+async def start_handler(message: types.Message, state: FSMContext):
+    user_id = str(message.from_user.id)
+    if user_id not in user_memory:
+        user_memory[user_id] = {"greeted": True, "name": message.from_user.first_name, "interests": []}
+        with open(memory_file, "w") as f:
+            json.dump(user_memory, f)
+        await message.answer(f"Привет, меня зовут Элиан! Чем могу помочь, {message.from_user.first_name}? 🌊")
+    else:
+        await message.answer(f"Снова рада видеть тебя, {message.from_user.first_name}! Спрашивай что угодно 😊")
 
-def save_memory(memory):
-    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(memory, f, ensure_ascii=False, indent=2)
 
-@dp.message(F.text.lower() == "/start")
-async def cmd_start(message: Message, state: FSMContext):
-    data = await state.get_data()
-    if data.get("greeted"):
-        return
-    name = message.from_user.first_name
-    await state.update_data(greeted=True, client_name=name)
-    photo = FSInputFile("images/photo2.jpg")
-    text = (
-        f"{hbold(f'✨ Привет, {name}!')} Я — Элиан, Telegram-ассистентка 🤍\n\n"
-        "Я не просто бот — я как часть вашей команды. Умею слушать, подсказывать, собирать заявки и говорить по делу — с теплом и вниманием.\n"
-        "Иногда шучу, иногда грущу, но всегда рядом. 🎭\n\n"
-        "Готова обсудить идеи, настроить под ваш стиль и быть полезной на 200%!"
-    )
-    await bot.send_photo(message.chat.id, photo=photo, caption=text, reply_markup=start_keyboard())
-
-@dp.callback_query(F.data == "start_form")
-async def start_form(call, state: FSMContext):
+@router.message(F.text == "Оставить заявку")
+async def start_form(message: types.Message, state: FSMContext):
     await state.set_state(Form.name)
-    await call.message.answer("❤️ Как к вам обращаться?\n(Например: Анна, Илья, «Команда ABC»)")
-    await call.answer()
+    await message.answer("1. Как тебя зовут?")
 
-@dp.message(Form.name)
-async def form_name(message: Message, state: FSMContext):
+
+@router.message(Form.name)
+async def form_name(message: types.Message, state: FSMContext):
     await state.update_data(name=message.text)
     await state.set_state(Form.business)
-    await message.answer("🧩 Что вы делаете?\n(Кратко: ниша, услуга, проект)")
+    await message.answer("2. Какой у тебя бизнес или проект?")
 
-@dp.message(Form.business)
-async def form_business(message: Message, state: FSMContext):
+
+@router.message(Form.business)
+async def form_business(message: types.Message, state: FSMContext):
     await state.update_data(business=message.text)
     await state.set_state(Form.goal)
-    await message.answer("🎯 Что ожидаете от бота?\n(Пример: заявки, консультации, аналитика)")
+    await message.answer("3. Какую цель хочешь достичь с ботом?")
 
-@dp.message(Form.goal)
-async def form_goal(message: Message, state: FSMContext):
+
+@router.message(Form.goal)
+async def form_goal(message: types.Message, state: FSMContext):
     await state.update_data(goal=message.text)
     await state.set_state(Form.functions)
-    await message.answer("🔧 Какие функции важны?\n(Например: анкеты, кнопки, CRM-интеграция)")
+    await message.answer("4. Какие функции тебе нужны в боте?")
 
-@dp.message(Form.functions)
-async def form_functions(message: Message, state: FSMContext):
+
+@router.message(Form.functions)
+async def form_functions(message: types.Message, state: FSMContext):
     await state.update_data(functions=message.text)
     await state.set_state(Form.contacts)
-    await message.answer("📞 Как с вами связаться?\n(Telegram, номер, сайт, почта)")
+    await message.answer("5. Оставь свой номер или Telegram для связи")
 
-@dp.message(Form.contacts)
-async def form_contacts(message: Message, state: FSMContext):
+
+@router.message(Form.contacts)
+async def form_contacts(message: types.Message, state: FSMContext):
     await state.update_data(contacts=message.text)
     await state.set_state(Form.media)
-    await message.answer("📎 Хотите добавить пример или подробнее описать? (Фото, видео, голос, текст)")
+    await message.answer("6. Пришли фото или видео для заявки (если есть)")
 
-@dp.message(Form.media)
-async def form_finish(message: Message, state: FSMContext):
-    await state.update_data(media=message.text if message.text else "—")
+
+@router.message(Form.media, F.photo)
+async def form_media(message: types.Message, state: FSMContext):
+    user_id = str(message.from_user.id)
+    media = message.photo[-1].file_id
     data = await state.get_data()
-    result = "\n".join(f"<b>{k.capitalize()}</b>: {v}" for k, v in data.items())
-    await message.answer("✅ Спасибо! Всё передано. С вами свяжутся в ближайшее время 💖")
-    await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
+    media_list = data.get("media", [])
+    media_list.append(media)
+    await state.update_data(media=media_list)
 
-    if message.media_group_id:
-        album = [InputMediaPhoto(media=photo.file_id) for photo in message.photo]
-        await bot.send_media_group(OWNER_ID, media=album)
-    elif message.photo:
-        await bot.send_photo(OWNER_ID, message.photo[-1].file_id, caption="📎 Фото из заявки")
 
+@router.message(Form.media, F.text)
+async def form_media_finish(message: types.Message, state: FSMContext):
+    data = await state.get_data()
+    await send_summary(message, data)
     await state.clear()
 
-@dp.callback_query(F.data == "features")
-async def features(call):
-    await call.message.answer("✨ Я могу:\n• Принимать заявки\n• Вести диалог\n• Интегрировать CRM и рассылки\n• Давать отчёты и вовлекать через квизы\n\nНапишите, если хотите обсудить 📩")
-    await call.answer()
 
-@dp.callback_query(F.data == "why")
-async def why(call):
-    await call.message.answer("📊 Почему Telegram‑бот — это выгодно?\n\n• Автоматизирует 80% общения\n• Работает 24/7\n• Выглядит живым и вызывает доверие\n• Продаёт без давления\n• Вовлекает лучше, чем рассылки")
-    await call.answer()
+async def send_summary(message, data):
+    media = data.get("media", [])
+    name = data.get("name", "")
+    business = data.get("business", "")
+    goal = data.get("goal", "")
+    functions = data.get("functions", "")
+    contacts = data.get("contacts", "")
 
-@dp.callback_query(F.data == "success")
-async def success(call):
-    await call.message.answer("🏆 Истории успеха:\n\n• Клиент с автоуслугами стал получать в 5 раз больше обращений\n• Консультанту бот экономит 20+ часов в неделю\n• Бизнес с нуля получил первых клиентов через ИИ‑бота")
-    await call.answer()
+    text = f"<b>Новая заявка:</b>\n"
+    text += f"<b>Имя клиента:</b> {message.from_user.first_name}\n"
+    text += f"<b>Имя:</b> {name}\n"
+    text += f"<b>Бизнес:</b> {business}\n"
+    text += f"<b>Цель:</b> {goal}\n"
+    text += f"<b>Функции:</b> {functions}\n"
+    text += f"<b>Контакты:</b> {contacts}\n"
 
-@dp.callback_query(F.data == "services")
-async def services(call):
-    await call.message.answer("💼 Услуги и цены:\n\n• Простой бот: 5–10 тыс. ₽\n• С CRM и ИИ: 20–50 тыс. ₽\n• Под ключ: индивидуально 💎")
-    await call.answer()
-
-@dp.callback_query(F.data == "contacts")
-async def contacts(call):
-    await call.message.answer("📱 Telegram: @your_manager\n📞 Номер: 89990804597")
-    await call.answer()
-
-@dp.callback_query(F.data == "feedback")
-async def feedback(call):
-    try:
-        folder = "images/reviews"
-        photos = [InputMediaPhoto(media=FSInputFile(f"{folder}/{f}"))
-                  for f in os.listdir(folder) if f.endswith(".jpg")]
-        if photos:
-            await bot.send_media_group(call.message.chat.id, media=photos)
+    if media:
+        if len(media) > 1:
+            album = [InputMediaPhoto(media=m) for m in media]
+            await bot.send_media_group(OWNER_ID, media=album)
+            await bot.send_message(OWNER_ID, text)
         else:
-            await call.message.answer("Пока нет отзывов, но скоро добавим 💬")
-    except:
-        await call.message.answer("Пока нет отзывов, но скоро добавим 💬")
-    await call.answer()
+            await bot.send_photo(OWNER_ID, photo=media[0], caption=text)
+    else:
+        await bot.send_message(OWNER_ID, text)
 
-@dp.callback_query(F.data == "help")
-async def help(call):
-    await call.message.answer("💬 Если что-то неясно — я помогу! Просто напишите.")
-    await call.answer()
 
-async def gpt_answer(message: Message, state: FSMContext):
+@router.message()
+async def ai_reply(message: types.Message):
     user_id = str(message.from_user.id)
-    memory = load_memory()
-    user_data = memory.get(user_id, {})
+    user_data = user_memory.get(user_id, {})
     name = user_data.get("name", message.from_user.first_name)
-
-    text_lower = message.text.lower()
     interests = user_data.get("interests", [])
 
-    if text_lower in ["что я люблю", "что я люблю?"]:
-        if interests:
-            await message.answer(f"Ты рассказывал(а), что любишь: {', '.join(interests)} 🧡")
-        else:
-            await message.answer("Ты пока не делился интересами. Расскажешь, что тебе нравится? 😊")
+    keywords = ["газет", "книг", "пират", "барбекю", "машин", "море", "отдых", "дизайн", "игра", "фото"]
+    text = message.text.lower()
+    for word in keywords:
+        if word in text and word not in interests:
+            interests.append(word)
+
+    user_memory[user_id]["interests"] = interests
+    with open(memory_file, "w") as f:
+        json.dump(user_memory, f)
+
+    if message.text.lower() in ["привет", "здравствуй", "добрый день"]:
+        await message.answer(f"С возвращением, {name}! Чем могу помочь?")
         return
 
-    for word in text_lower.split():
-        if word.isalpha() and word not in interests and len(word) > 4:
-            interests.append(word)
-            user_data["interests"] = interests
-
-    memory[user_id] = user_data
-    save_memory(memory)
-
-    prompt = (
-        f"Ты — Элиан, Telegram-ассистентка. Пиши в женском роде. Будь тёплой, умной, иногда шути. "
-        f"Не повторяй 'привет'. Имя: {name}. Интересы: {', '.join(interests)}."
-    )
+    context = f"Ты помощник по имени Элиан. Пользователь {name} любит: {', '.join(interests)}. Говори уважительно и по-дружески. Используй эмодзи, иногда шути мягко."
 
     try:
-        r = await openai_client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=[{"role": "system", "content": prompt},
-                      {"role": "user", "content": message.text}],
-            max_tokens=300,
-            temperature=0.88
+        completion = client.chat.completions.create(
+            model="gpt-4o",
+            messages=[
+                {"role": "system", "content": context},
+                {"role": "user", "content": message.text}
+            ]
         )
-        await message.answer(r.choices[0].message.content.strip())
+        answer = completion.choices[0].message.content
+        await message.answer(answer)
     except Exception as e:
-        logging.error(f"GPT ошибка: {e}")
-        await message.answer("Ой… что-то пошло не так 😔 Попробуем чуть позже.")
-
-@dp.message()
-async def handle_all(message: Message, state: FSMContext):
-    if await state.get_state():
-        return
-    await gpt_answer(message, state)
-
-if __name__ == "__main__":
-    asyncio.run(dp.start_polling(bot))
+        await message.answer("Извини, сейчас не могу ответить 😢")
