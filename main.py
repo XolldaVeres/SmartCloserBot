@@ -1,4 +1,5 @@
 import os
+import json
 import logging
 import asyncio
 from dotenv import load_dotenv
@@ -21,6 +22,30 @@ bot = Bot(token=TOKEN, parse_mode=ParseMode.HTML)
 dp = Dispatcher(storage=MemoryStorage())
 openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
+MEMORY_FILE = "memory.json"
+
+def load_memory():
+    if not os.path.exists(MEMORY_FILE):
+        with open(MEMORY_FILE, "w") as f:
+            json.dump({}, f)
+    with open(MEMORY_FILE, "r") as f:
+        return json.load(f)
+
+def save_memory(data):
+    with open(MEMORY_FILE, "w") as f:
+        json.dump(data, f, indent=2)
+
+def update_user_memory(user_id, key, value):
+    data = load_memory()
+    user_id = str(user_id)
+    if user_id not in data:
+        data[user_id] = {}
+    data[user_id][key] = value
+    save_memory(data)
+
+def get_user_memory(user_id):
+    return load_memory().get(str(user_id), {})
+
 class Form(StatesGroup):
     name = State()
     business = State()
@@ -42,12 +67,15 @@ def start_keyboard():
     ])
 
 @dp.message(F.text.lower() == "/start")
-async def cmd_start(message: Message, state: FSMContext):
-    data = await state.get_data()
-    if data.get("greeted"):
+async def cmd_start(message: Message):
+    user_id = message.from_user.id
+    memory = get_user_memory(user_id)
+    if memory.get("greeted"):
         return
     name = message.from_user.first_name
-    await state.update_data(greeted=True, client_name=name)
+    update_user_memory(user_id, "name", name)
+    update_user_memory(user_id, "greeted", True)
+
     photo = FSInputFile("images/photo2.jpg")
     text = (
         f"{hbold(f'✨ Привет, {name}!')} Я — Элиан, Telegram-ассистентка 🤍\n\n"
@@ -56,6 +84,17 @@ async def cmd_start(message: Message, state: FSMContext):
         "Готова обсудить идеи, настроить под ваш стиль и быть полезной на 200%!"
     )
     await bot.send_photo(message.chat.id, photo=photo, caption=text, reply_markup=start_keyboard())
+
+@dp.message(F.text.lower() == "/reset")
+async def cmd_reset(message: Message):
+    data = load_memory()
+    user_id = str(message.from_user.id)
+    if user_id in data:
+        del data[user_id]
+        save_memory(data)
+        await message.answer("🔁 Память очищена. Начнём сначала!")
+    else:
+        await message.answer("❌ Пока нечего очищать — я тебя ещё не знаю.")
 
 @dp.callback_query(F.data == "start_form")
 async def start_form(call, state: FSMContext):
@@ -66,6 +105,7 @@ async def start_form(call, state: FSMContext):
 @dp.message(Form.name)
 async def form_name(message: Message, state: FSMContext):
     await state.update_data(name=message.text)
+    update_user_memory(message.from_user.id, "name", message.text)
     await state.set_state(Form.business)
     await message.answer("🧩 Что вы делаете?\n(Кратко: ниша, услуга, проект)")
 
@@ -102,9 +142,6 @@ async def form_finish(message: Message, state: FSMContext):
     await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
     if message.photo:
         await bot.send_photo(OWNER_ID, message.photo[-1].file_id, caption="📎 Фото из заявки")
-    elif message.media_group_id:
-        media = [InputMediaPhoto(media=message.photo[-1].file_id)]
-        await bot.send_media_group(OWNER_ID, media)
     await state.clear()
 
 @dp.callback_query(F.data == "features")
@@ -151,8 +188,7 @@ async def contacts(call):
 async def feedback(call):
     try:
         folder = "images/reviews"
-        photos = [InputMediaPhoto(media=FSInputFile(f"{folder}/{f}"))
-                  for f in os.listdir(folder) if f.endswith(".jpg")]
+        photos = [InputMediaPhoto(media=FSInputFile(f"{folder}/{f}")) for f in os.listdir(folder) if f.endswith(".jpg")]
         if photos:
             await bot.send_media_group(call.message.chat.id, media=photos)
         else:
@@ -163,12 +199,12 @@ async def feedback(call):
 
 @dp.callback_query(F.data == "help")
 async def help(call):
-    await call.message.answer("💬 Если что-то неясно — я помогу! Просто напишите.")
+    await call.message.answer("ℹ️ Если что-то неясно – я помогу! Просто напишите.")
     await call.answer()
 
-async def gpt_answer(message: Message, state: FSMContext):
-    data = await state.get_data()
-    name = data.get("client_name") or message.from_user.first_name
+async def gpt_answer(message: Message):
+    memory = get_user_memory(message.from_user.id)
+    name = memory.get("name") or message.from_user.first_name
     prompt = (
         f"Ты — Элиан, Telegram-ассистентка. Пиши в женском роде: рада, готова, помогу. "
         f"Будь живой, дружелюбной и говори с уважением. "
@@ -183,13 +219,19 @@ async def gpt_answer(message: Message, state: FSMContext):
         return r.choices[0].message.content.strip()
     except Exception as e:
         logging.error(f"Ошибка GPT: {e}")
-        return "Ой… что-то пошло не так 😔 Попробуйте позже."
+        return "Ой… что-то пошло не так 😔 Попробуйте позже!"
 
 @dp.message()
 async def handle_all(message: Message, state: FSMContext):
-    if await state.get_state():
-        return
-    reply = await gpt_answer(message, state)
+    text = message.text.lower()
+    if text.startswith("я люблю"):
+        interest = text.replace("я люблю", "").strip()
+        memory = get_user_memory(message.from_user.id)
+        likes = memory.get("likes", [])
+        if interest and interest not in likes:
+            likes.append(interest)
+            update_user_memory(message.from_user.id, "likes", likes)
+    reply = await gpt_answer(message)
     await message.answer(reply)
 
 if __name__ == "__main__":
