@@ -157,7 +157,7 @@ async def usecases(call):
 
 @dp.callback_query(F.data == "contacts")
 async def contacts(call):
-    await call.message.answer("📱 Telegram: @your_manager\n📞 Номер: 89990804597")
+    await call.message.answer("📱 Telegram: @CVmorion\n📞 Номер: 89990804597")
     await call.answer()
 
 @dp.callback_query(F.data == "feedback")
