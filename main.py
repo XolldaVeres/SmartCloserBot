@@ -96,7 +96,8 @@ async def ai_handler(message: Message):
     name = session.get("name")
 
     if any(p in text for p in request_phrases):
-        memory[user_id] = {"stage": "name"}
+        session = {"stage": "name"}
+        memory[user_id] = session
         save_memory(memory)
         await message.answer("Давайте оформим заявку. Как мне к вам обращаться? 😊", reply_markup=cancel_keyboard)
         return
@@ -104,16 +105,28 @@ async def ai_handler(message: Message):
     if session.get("stage") == "name":
         session["name"] = message.text.strip()
         session["stage"] = "goal"
+        memory[user_id] = session
+        save_memory(memory)
         await message.answer("Что вы хотите создать, сэр? Например: Telegram-бот для записи в салон ✨", reply_markup=cancel_keyboard)
-    elif session.get("stage") == "goal":
+        return
+
+    if session.get("stage") == "goal":
         session["goal"] = message.text.strip()
         session["stage"] = "price"
+        memory[user_id] = session
+        save_memory(memory)
         await message.answer("Есть ли у вас ориентир по бюджету? Например: до 30 000 ₽ 💸", reply_markup=cancel_keyboard)
-    elif session.get("stage") == "price":
+        return
+
+    if session.get("stage") == "price":
         session["price"] = message.text.strip()
         session["stage"] = "media"
+        memory[user_id] = session
+        save_memory(memory)
         await message.answer("Есть фото, видео или ссылка на ваш проект? Можно просто описание ✍️", reply_markup=cancel_keyboard)
-    elif session.get("stage") == "media":
+        return
+
+    if session.get("stage") == "media":
         session["media"] = message.text.strip()
         session["stage"] = "done"
         memory[user_id] = session
@@ -127,34 +140,34 @@ async def ai_handler(message: Message):
         )
         await bot.send_message(chat_id=OWNER_ID, text=text)
         await message.answer("Спасибо большое, ваша заявка отправлена 🌹 Я скоро передам всё моему создателю!")
-    else:
-        for key, q in faq_data.items():
-            if text == key or q.lower() in text:
-                response = await openai_client.chat.completions.create(
-                    model="gpt-4",
-                    messages=[
-                        {"role": "system", "content": "Ты Telegram-ассистентка по имени Элиан. Отвечай на FAQ кратко, тепло, с предложением перейти к заявке."},
-                        {"role": "user", "content": q}
-                    ],
-                    temperature=0.6
-                )
-                await message.answer(response.choices[0].message.content)
-                return
+        return
 
-        if session.get("stage") == "chat" or True:
-            prompt = (
-                f"Ты умная и обаятельная Telegram-ассистентка по имени Элиан. Говори с теплом и пользой. "
-                f"Если пользователь интересуется, предлагай помощь и мягко подталкивай к оформлению заявки."
-            )
-            content = f"{name + ', ' if name else ''}{message.text.strip()}"
+    for key, q in faq_data.items():
+        if text == key or q.lower() in text:
             response = await openai_client.chat.completions.create(
                 model="gpt-4",
-                messages=[{"role": "system", "content": prompt}, {"role": "user", "content": content}],
-                temperature=0.75
+                messages=[
+                    {"role": "system", "content": "Ты Telegram-ассистентка по имени Элиан. Отвечай на FAQ кратко, тепло, с предложением перейти к заявке."},
+                    {"role": "user", "content": q}
+                ],
+                temperature=0.6
             )
             await message.answer(response.choices[0].message.content)
-        memory[user_id] = session
-        save_memory(memory)
+            return
+
+    prompt = (
+        f"Ты умная и обаятельная Telegram-ассистентка по имени Элиан. Говори с теплом и пользой. "
+        f"Если пользователь интересуется, предлагай помощь и мягко подталкивай к оформлению заявки."
+    )
+    content = f"{name + ', ' if name else ''}{message.text.strip()}"
+    response = await openai_client.chat.completions.create(
+        model="gpt-4",
+        messages=[{"role": "system", "content": prompt}, {"role": "user", "content": content}],
+        temperature=0.75
+    )
+    await message.answer(response.choices[0].message.content)
+    memory[user_id] = session
+    save_memory(memory)
 
 async def main():
     await dp.start_polling(bot)
