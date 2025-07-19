@@ -51,29 +51,31 @@ faq_data = {
 
 start_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="Оставить заявку", callback_data="form")],
-    [InlineKeyboardButton(text="\ud83d\udccc Частые вопросы", callback_data="faq")],
-    [InlineKeyboardButton(text="\ud83d\uddfe Отзывы", callback_data="feedback")],
-    [InlineKeyboardButton(text="\ud83d\udd8a Просто пообщаться", callback_data="chat")],
-    [InlineKeyboardButton(text="\ud83d\udcb0 Услуги и цены", callback_data="services")],
-    [InlineKeyboardButton(text="\ud83d\udccd Где применяется", callback_data="use_cases")]
+    [InlineKeyboardButton(text="📌 Частые вопросы", callback_data="faq")],
+    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
+    [InlineKeyboardButton(text="🗨 Просто пообщаться", callback_data="chat")],
+    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
+    [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
 
 @dp.message(F.text == "/start")
 async def start_handler(message: Message):
     photo = FSInputFile("images/photo2.jpg")
-    await message.answer_photo(photo, caption=(
-        "Добро пожаловать, босс \ud83d\ude0e\n\n"
-        "Я Элиан \u2014 Telegram-ассистентка. Готова помочь с презентацией, заявкой или просто поболтать\n\n"
+    caption = (
+        "Добро пожаловать, босс 😎\n\n"
+        "Я Элиан — Telegram-ассистентка. Готова помочь с презентацией, заявкой или просто поболтать\n\n"
         "Я умею:\n"
-        "\u2014 вести диалог с интересом и уважением \ud83e\udde0\n"
-        "\u2014 отвечать на любые вопросы клиента \ud83d\udcac\n"
-        "\u2014 собирать заявку по шаблону \ud83d\udccb\n"
-        "\u2014 работать без выходных и пауз \u23f0\n"
-        "\u2014 выглядеть как элитный продукт \ud83e\uddec\n"
-        "\u2014 усиливать доверие к вам и вашим услугам \ud83c\udf1f\n"
-        "\u2014 и просто приятно удивлять \ud83d\ude0c\n\n"
-        "Чтобы начать \u2014 нажмите кнопку ниже. Я вас жду \ud83c\udf37"
-    ), reply_markup=start_keyboard)
+        "— вести диалог с интересом и уважением 🧠\n"
+        "— отвечать на любые вопросы клиента 💬\n"
+        "— собирать заявку по шаблону 📋\n"
+        "— работать без выходных и пауз ⏰\n"
+        "— выглядеть как элитный продукт 🧬\n"
+        "— усиливать доверие к вам и вашим услугам 🌟\n"
+        "— и просто приятно удивлять 😌\n\n"
+        "Я уже помогала создать таких ботов, как:\n@DetailingShowroomBot\n@santafe2025_bot\n\n"
+        "Чтобы начать — нажмите кнопку ниже. Я вас жду 🌷"
+    )
+    await message.answer_photo(photo, caption=caption, reply_markup=start_keyboard)
 
 @dp.callback_query(F.data == "faq")
 async def faq_handler(callback: CallbackQuery):
@@ -91,11 +93,11 @@ async def feedback_handler(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "services")
 async def services_handler(callback: CallbackQuery):
-    await callback.message.answer("\ud83d\udcbc Услуги и цены:\n\n\u2014 Telegram-бот ассистент: от 10 000 ₽\n\u2014 Индивидуальные функции: от 3 000 ₽\n\u2014 Под ключ: от 50 000 ₽ в зависимости от задач\n\u2014 Поддержка: от 2 000 ₽ в месяц")
+    await callback.message.answer("💼 Услуги и цены:\n\n— Telegram-бот ассистент: от 10 000 ₽\n— Индивидуальные функции: от 3 000 ₽\n— Под ключ: от 50 000 ₽ в зависимости от задач\n— Поддержка: от 2 000 ₽ в месяц")
 
 @dp.callback_query(F.data == "use_cases")
 async def use_cases_handler(callback: CallbackQuery):
-    await callback.message.answer("\ud83d\udccd Где применяется:\n\u2014 Продажи\n\u2014 Консультации\n\u2014 Запись на услуги\n\u2014 Презентация бизнеса\n\u2014 Автоматизация заявок")
+    await callback.message.answer("📍 Где применяется:\n— Продажи\n— Консультации\n— Запись на услуги\n— Презентация бизнеса\n— Автоматизация заявок")
 
 @dp.callback_query(F.data == "form")
 async def form_start(callback: CallbackQuery):
@@ -111,7 +113,7 @@ async def chat_mode(callback: CallbackQuery):
     user_id = str(callback.from_user.id)
     memory[user_id] = {"stage": "chat"}
     save_memory(memory)
-    await callback.message.answer("Можем просто пообщаться. Спрашивайте что угодно \ud83d\ude0a")
+    await callback.message.answer("Можем просто пообщаться. Спрашивайте что угодно 😊")
 
 @dp.message()
 async def ai_handler(message: Message):
@@ -121,10 +123,9 @@ async def ai_handler(message: Message):
     text = message.text.strip()
 
     if not text or set(text.lower()) <= set("йцукенгшщзхъэждлорпавыфячсмитьбю "):
-        await message.answer("Не совсем понял, босс. Попробуйте иначе \ud83d\ude05")
+        await message.answer("Не совсем понял, босс. Попробуйте иначе 😅")
         return
 
-    # FAQ по цифрам и текстам
     for key, question in faq_data.items():
         if text == key or text.lower() in question.lower():
             response = await openai_client.chat.completions.create(
@@ -138,7 +139,6 @@ async def ai_handler(message: Message):
             await message.answer(response.choices[0].message.content)
             return
 
-    # Режим заявки (не прерывать)
     if session.get("stage") == "name":
         session["name"] = text
         session["stage"] = "goal"
@@ -164,9 +164,8 @@ async def ai_handler(message: Message):
             f"<b>Telegram:</b> @{message.from_user.username or '—'}"
         )
         await bot.send_message(chat_id=OWNER_ID, text=text)
-        await message.answer("Спасибо, босс! Ваша заявка отправлена, скоро свяжемся \ud83d\udc51")
+        await message.answer("Спасибо, босс! Ваша заявка отправлена, скоро свяжемся 👑")
     else:
-        # Обычное свободное общение
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": "Ты умная и обаятельная Telegram-ассистентка Элиан. Отвечай с теплом, логикой, примерами. Стиль: ассистент за 150к. Не будь шаблонной, но уважай пользователя."},
             {"role": "user", "content": text}
