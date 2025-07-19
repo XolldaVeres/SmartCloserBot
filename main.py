@@ -5,7 +5,11 @@ import asyncio
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
+from aiogram.types import (
+    Message, CallbackQuery, FSInputFile,
+    InlineKeyboardButton, InlineKeyboardMarkup,
+    InputMediaPhoto
+)
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -35,13 +39,11 @@ class Form(StatesGroup):
 def start_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📥 Оставить заявку", callback_data="start_form")],
-        [InlineKeyboardButton(text="💡 Посмотреть функции", callback_data="features")],
-        [InlineKeyboardButton(text="📊 Почему это работает?", callback_data="why")],
-        [InlineKeyboardButton(text="📈 Истории успеха", callback_data="success")],
-        [InlineKeyboardButton(text="💼 Услуги", callback_data="services")],
+        [InlineKeyboardButton(text="💡 Функции и примеры", callback_data="features")],
+        [InlineKeyboardButton(text="📦 Примеры и цены", callback_data="usecases")],
         [InlineKeyboardButton(text="📞 Контакты", callback_data="contacts"),
          InlineKeyboardButton(text="❤️ Отзывы", callback_data="feedback")],
-        [InlineKeyboardButton(text="❓ Помощь", callback_data="help")],
+        [InlineKeyboardButton(text="❓ Частые вопросы", callback_data="faq")]
     ])
 
 def load_memory():
@@ -53,6 +55,17 @@ def load_memory():
 def save_memory(memory):
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
         json.dump(memory, f, ensure_ascii=False, indent=2)
+
+faq_answers = {
+    "1": "❓ Зачем мне вообще бот?\n🤖 Чтобы продавать, объяснять и сопровождать клиента 24/7, не тратя ваш ресурс.",
+    "2": "❓ У меня сайт, зачем ещё бот?\n🌐 Сайт ждёт. Бот сам пишет, отвечает, вовлекает, напоминает.",
+    "3": "❓ Он заменит менеджера?\n🙌 Частично. Он снимает 80% рутинных задач: заявки, фильтрация, объяснение.",
+    "4": "❓ Что он умеет?\n🧠 Принимать заявки, вести диалог, давать советы, быть вежливым и деловым.",
+    "5": "❓ А если никто не пишет?\n📢 Бот можно соединить с рассылкой, рекламой, поиском клиентов. Он всегда готов.",
+    "6": "❓ Сложно ли пользоваться?\n📱 Нет. Нажал кнопку — и всё работает. Никаких приложений, всё в Telegram.",
+    "7": "❓ Чем бот лучше лендинга?\n⚡ Бот общается, объясняет, вовлекает. Лендинг — просто витрина.",
+    "8": "❓ Сколько стоит содержание?\n💰 Только хостинг и OpenAI: от 300 до 1500₽ в месяц."
+}
 
 @dp.message(F.text.lower() == "/start")
 async def cmd_start(message: Message, state: FSMContext):
@@ -125,19 +138,15 @@ async def features(call):
     await call.message.answer("✨ Я могу:\n• Принимать заявки\n• Вести диалог\n• Интегрировать CRM и рассылки\n• Давать отчёты и вовлекать через квизы\n\nНапишите, если хотите обсудить 📩")
     await call.answer()
 
-@dp.callback_query(F.data == "why")
-async def why(call):
-    await call.message.answer("📊 Почему Telegram‑бот — это выгодно?\n\n• Автоматизирует 80% общения\n• Работает 24/7\n• Выглядит живым и вызывает доверие\n• Продаёт без давления\n• Вовлекает лучше, чем рассылки")
-    await call.answer()
-
-@dp.callback_query(F.data == "success")
-async def success(call):
-    await call.message.answer("🏆 Истории успеха:\n\n• Клиент с автоуслугами стал получать в 5 раз больше обращений\n• Консультанту бот экономит 20+ часов в неделю\n• Бизнес с нуля получил первых клиентов через ИИ‑бота")
-    await call.answer()
-
-@dp.callback_query(F.data == "services")
-async def services(call):
-    await call.message.answer("💼 Услуги и цены:\n\n• Простой бот: 5–10 тыс. ₽\n• С CRM и ИИ: 20–50 тыс. ₽\n• Под ключ: индивидуально 💎")
+@dp.callback_query(F.data == "usecases")
+async def usecases(call):
+    await call.message.answer(
+        "📦 Примеры и цены:\n\n"
+        "• Автоуслуги: +5x заявок через бота\n"
+        "• Консультант: экономит 20 часов/неделю\n"
+        "• Студия: заменил администратора\n\n"
+        "💰 Цены:\n• Базовый: 5–10 тыс.\n• ИИ+CRM: 20–50 тыс.\n• Под ключ: индивидуально 💎"
+    )
     await call.answer()
 
 @dp.callback_query(F.data == "contacts")
@@ -159,9 +168,13 @@ async def feedback(call):
         await call.message.answer("Пока нет отзывов, но скоро добавим 💬")
     await call.answer()
 
-@dp.callback_query(F.data == "help")
-async def help(call):
-    await call.message.answer("💬 Если что-то неясно — я помогу! Просто напишите.")
+@dp.callback_query(F.data == "faq")
+async def faq_menu(call: CallbackQuery):
+    text = "🧠 Часто задаваемые вопросы. Выберите номер или задайте свой:\n"
+    for num, ans in faq_answers.items():
+        q_line = ans.split("?")[0] + "?"
+        text += f"{num}. {q_line.strip()}\n"
+    await call.message.answer(text)
     await call.answer()
 
 async def gpt_answer(message: Message, state: FSMContext):
@@ -170,15 +183,7 @@ async def gpt_answer(message: Message, state: FSMContext):
     user_data = memory.get(user_id, {})
     name = user_data.get("name", message.from_user.first_name)
 
-    # интересы
     text_lower = message.text.lower()
-    if text_lower in ["что я люблю", "что я люблю?"]:
-        interests = user_data.get("interests", [])
-        if interests:
-            await message.answer(f"Ты рассказывал(а), что любишь: {', '.join(interests)} 🧡")
-        else:
-            await message.answer("Ты пока не делился интересами. Расскажешь, что тебе нравится? 😊")
-        return
 
     interests = user_data.get("interests", [])
     for keyword in ["море", "космос", "кофе", "музыка", "юмор", "бот"]:
@@ -215,6 +220,29 @@ async def gpt_answer(message: Message, state: FSMContext):
 async def handle_all(message: Message, state: FSMContext):
     if await state.get_state():
         return
+
+    text_lower = message.text.lower()
+
+    if text_lower in faq_answers:
+        await message.answer(faq_answers[text_lower])
+        return
+
+    if any(x in text_lower for x in ["цена", "сколько стоит", "дорого", "стоимость"]):
+        await message.answer("💰 Цены:\n• Простой бот: 5–10 тыс.\n• С ИИ и CRM: 20–50 тыс.\n• Под ключ — индивидуально 💎")
+        return
+
+    if any(x in text_lower for x in ["как заказать", "хочу", "где купить", "связаться"]):
+        await message.answer("📩 Напишите прямо сюда или оставьте заявку через кнопку ниже!\nКонтакт: @your_manager")
+        return
+
+    if any(x in text_lower for x in ["что ты умеешь", "что можешь", "какие функции"]):
+        await message.answer("🤖 Я умею:\n• Принимать заявки\n• Давать советы\n• Интегрироваться в CRM\n• Быть частью вашей команды.")
+        return
+
+    if any(x in text_lower for x in ["зачем", "а смысл", "нафига", "а нужен ли"]):
+        await message.answer("💡 Я здесь, чтобы экономить ваше время, продавать, объяснять и вести клиента до результата.")
+        return
+
     await gpt_answer(message, state)
 
 if __name__ == "__main__":
