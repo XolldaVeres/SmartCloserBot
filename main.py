@@ -5,11 +5,13 @@ import asyncio
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
+from aiogram.types import (
+    Message, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
+    InputMediaPhoto, CallbackQuery
+)
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.utils.markdown import hbold
 from openai import AsyncOpenAI
 
 load_dotenv()
@@ -58,17 +60,20 @@ async def cmd_start(message: Message, state: FSMContext):
     if (await state.get_data()).get("greeted"):
         return
     await state.update_data(greeted=True, client_name=message.from_user.first_name)
-    photo = FSInputFile("images/photo2.jpg")
+    photo = FSInputFile("images/photo1.jpg")
     text = (
-        f"{hbold(f'✨ Привет, {message.from_user.first_name}!')}\n"
+        f"<b>✨ Привет, {message.from_user.first_name}!</b>\n"
         f"Я — Элиан, Telegram-ассистентка 🤍\n\n"
         "Я — часть вашей команды: слушаю, подсказываю, собираю заявки, говорю по делу — с теплом и вниманием.\n"
-        "Готова помочь, обсудить идеи и быть полезной на 200% 💡"
+        "Готова помочь, обсудить идеи и быть полезной на 200% 💡\n\n"
+        "💎 Это демо-бот для детейлинг студии.\n"
+        "Вы можете заказать такого же под ваш бизнес или сделать лучше. Стоимость зависит от задач.\n"
+        "Ссылка на демо: @DetailingShowroomBot"
     )
     await message.answer_photo(photo, caption=text, reply_markup=keyboard)
 
 @dp.callback_query(F.data == "start_form")
-async def start_form(call, state: FSMContext):
+async def start_form(call: CallbackQuery, state: FSMContext):
     await call.message.answer("📝 Чтобы заказать такого же Telegram-бота (или с доп. функциями), просто заполни форму:")
     await state.set_state(Form.name)
     await call.message.answer("❤️ Как к вам обращаться?\n(Анна, Илья, Команда...)")
@@ -124,52 +129,53 @@ async def form_finish(message: Message, state: FSMContext):
     await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
     if message.photo:
         await bot.send_photo(OWNER_ID, message.photo[-1].file_id, caption="📎 Фото из заявки")
-    elif message.media_group_id:
-        media = [InputMediaPhoto(media=message.photo[-1].file_id)]
-        await bot.send_media_group(OWNER_ID, media)
     await state.clear()
 
 @dp.callback_query(F.data == "features")
-async def features(call):
+async def features(call: CallbackQuery):
     await call.message.answer("✨ Я умею:\n• Принимать заявки\n• Вести диалоги\n• Интеграция с CRM\n• Вовлекать и продавать")
     await call.answer()
 
 @dp.callback_query(F.data == "why")
-async def why(call):
+async def why(call: CallbackQuery):
     await call.message.answer("📊 Telegram-бот помогает:\n• Автоматизировать общение\n• Работать 24/7\n• Выглядеть живым\n• Продавать без давления")
     await call.answer()
 
 @dp.callback_query(F.data == "success")
-async def success(call):
+async def success(call: CallbackQuery):
     await call.message.answer("🏆 Примеры успеха:\n• Автоуслуги: +5x заявок\n• Консультант: -20ч/нед на переписку\n• Стартап: первые клиенты через бота")
     await call.answer()
 
 @dp.callback_query(F.data == "services")
-async def services(call):
+async def services(call: CallbackQuery):
     await call.message.answer("💼 Услуги:\n• Простой бот — 5–10 тыс ₽\n• С ИИ и CRM — от 20 тыс ₽\n• Под ключ — по договорённости")
     await call.answer()
 
 @dp.callback_query(F.data == "contacts")
-async def contacts(call):
+async def contacts(call: CallbackQuery):
     await call.message.answer("📱 Telegram: @your_manager\n📞 Номер: 89990804597")
     await call.answer()
 
 @dp.callback_query(F.data == "feedback")
-async def feedback(call):
+async def feedback(call: CallbackQuery):
     try:
         folder = "images/reviews"
-        photos = [InputMediaPhoto(media=FSInputFile(f"{folder}/{f}"))
-                  for f in os.listdir(folder) if f.endswith(".jpg")]
-        if photos:
-            await bot.send_media_group(call.message.chat.id, media=photos)
+        media_group = []
+        for filename in os.listdir(folder):
+            if filename.endswith(".jpg"):
+                path = os.path.join(folder, filename)
+                media_group.append(InputMediaPhoto(media=FSInputFile(path)))
+        if media_group:
+            await bot.send_media_group(call.message.chat.id, media=media_group)
         else:
             await call.message.answer("Пока нет отзывов, но скоро добавим 💬")
-    except:
+    except Exception as e:
+        logging.error(f"Ошибка при отправке отзывов: {e}")
         await call.message.answer("Пока нет отзывов, но скоро добавим 💬")
     await call.answer()
 
 @dp.callback_query(F.data == "help")
-async def help(call):
+async def help(call: CallbackQuery):
     await call.message.answer("❓ Напиши, если что-то непонятно — я помогу!")
     await call.answer()
 
@@ -179,16 +185,8 @@ async def gpt_answer(message: Message, state: FSMContext):
     user_data = memory.get(user_id, {})
     name = user_data.get("name", message.from_user.first_name)
 
-    if message.text.lower() in ["что я люблю", "что я люблю?"]:
-        interests = user_data.get("interests", [])
-        if interests:
-            await message.answer(f"Ты рассказывал(а), что любишь: {', '.join(interests)} 🧡")
-        else:
-            await message.answer("Ты пока не делился интересами. Расскажешь? 😊")
-        return
-
     interests = user_data.get("interests", [])
-    for word in ["море", "космос", "кофе", "музыка", "юмор", "бот"]:
+    for word in ["море", "космос", "кофе", "музыка", "бот"]:
         if word in message.text.lower() and word not in interests:
             interests.append(word)
     user_data["interests"] = interests
@@ -196,9 +194,9 @@ async def gpt_answer(message: Message, state: FSMContext):
     save_memory(memory)
 
     prompt = (
-        f"Ты — Элиан, Telegram-ассистентка. Пиши в женском роде. "
-        f"Общайся тепло и умно. Имя клиента: {name}. "
-        f"Интересы: {', '.join(interests)}. Не повторяйся и не говори 'привет' снова."
+        f"Ты — Элиан, Telegram-ассистентка. Пиши в женском роде, уверенно, но мягко.\n"
+        f"Имя клиента: {name}. Интересы: {', '.join(interests)}.\n"
+        f"Отвечай понятно и по делу, не повторяй приветствий."
     )
 
     try:
