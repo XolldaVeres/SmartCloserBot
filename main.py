@@ -63,7 +63,7 @@ async def start_handler(message: Message):
     memory = load_memory()
     user_id = str(message.from_user.id)
     name = memory.get(user_id, {}).get("name")
-    photo = FSInputFile("images/photo2.jpg")
+    photo = FSInputFile("images/photo3.jpg")
     greeting = f"С возвращением, {name}! 😊" if name else "Добро пожаловать, босс 😎"
     caption = (
         f"{greeting}\n\n"
