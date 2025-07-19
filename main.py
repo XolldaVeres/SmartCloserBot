@@ -7,8 +7,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import (
     Message, CallbackQuery, FSInputFile,
-    InlineKeyboardButton, InlineKeyboardMarkup,
-    InputMediaPhoto
+    InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 )
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
@@ -69,11 +68,17 @@ faq_answers = {
 
 @dp.message(F.text.lower() == "/start")
 async def cmd_start(message: Message, state: FSMContext):
-    data = await state.get_data()
-    if data.get("greeted"):
+    user_id = str(message.from_user.id)
+    memory = load_memory()
+    if memory.get(user_id, {}).get("greeted"):
         return
+
     name = message.from_user.first_name
-    await state.update_data(greeted=True, client_name=name)
+    memory[user_id] = memory.get(user_id, {})
+    memory[user_id]["greeted"] = True
+    memory[user_id]["name"] = name
+    save_memory(memory)
+
     photo = FSInputFile("images/photo2.jpg")
     text = (
         f"{hbold(f'✨ Привет, {name}!')} Я — Элиан, Telegram-ассистентка 🤍\n\n"
@@ -128,9 +133,6 @@ async def form_finish(message: Message, state: FSMContext):
     await bot.send_message(OWNER_ID, f"<b>Новая заявка:</b>\n{result}")
     if message.photo:
         await bot.send_photo(OWNER_ID, message.photo[-1].file_id, caption="📎 Фото из заявки")
-    elif message.media_group_id:
-        media = [InputMediaPhoto(media=message.photo[-1].file_id)]
-        await bot.send_media_group(OWNER_ID, media)
     await state.clear()
 
 @dp.callback_query(F.data == "features")
@@ -145,7 +147,7 @@ async def usecases(call):
         "• Автоуслуги: +5x заявок через бота\n"
         "• Консультант: экономит 20 часов/неделю\n"
         "• Студия: заменил администратора\n\n"
-        "💰 Цены:\n• Базовый: 5–10 тыс.\n• ИИ+CRM: 20–50 тыс.\n• Под ключ: индивидуально 💎"
+        "💰 Цены:\n• Простой бот: 5–10 тыс.\n• С ИИ и CRM: 20–50 тыс.\n• 💎 Под ключ — индивидуально, от 50 тыс."
     )
     await call.answer()
 
@@ -158,8 +160,7 @@ async def contacts(call):
 async def feedback(call):
     try:
         folder = "images/reviews"
-        photos = [InputMediaPhoto(media=FSInputFile(f"{folder}/{f}"))
-                  for f in os.listdir(folder) if f.endswith(".jpg")]
+        photos = [InputMediaPhoto(media=FSInputFile(f"{folder}/{f}")) for f in os.listdir(folder) if f.endswith(".jpg")]
         if photos:
             await bot.send_media_group(call.message.chat.id, media=photos)
         else:
@@ -177,17 +178,41 @@ async def faq_menu(call: CallbackQuery):
     await call.message.answer(text)
     await call.answer()
 
+@dp.message()
+async def handle_all(message: Message, state: FSMContext):
+    if await state.get_state():
+        return
+
+    text = message.text.lower().strip()
+
+    if text in ["1", "зачем мне вообще бот"]:
+        await message.answer(faq_answers["1"]); return
+    if text in ["2", "у меня сайт", "зачем еще бот"]:
+        await message.answer(faq_answers["2"]); return
+    if "сложно ли пользоваться" in text or text == "6":
+        await message.answer(faq_answers["6"]); return
+    if "никто не пишет" in text or text == "5":
+        await message.answer(faq_answers["5"]); return
+    if "цена" in text or "сколько стоит" in text:
+        await message.answer("💰 Цены:\n• Простой бот: 5–10 тыс.\n• С ИИ и CRM: 20–50 тыс.\n• 💎 Под ключ — индивидуально, от 50 тыс."); return
+    if "что ты умеешь" in text or "что можешь" in text:
+        await message.answer("🤖 Я умею:\n• Принимать заявки\n• Давать советы\n• Интегрироваться в CRM\n• Быть вашей умной помощницей."); return
+    if "ты бот" in text:
+        await message.answer("Да, бот 😊 Но я стараюсь быть тёплой, человечной и полезной!"); return
+    if "спасибо" in text or "благодарю" in text:
+        await message.answer("Рада быть полезной 😊"); return
+
+    await gpt_answer(message, state)
+
 async def gpt_answer(message: Message, state: FSMContext):
     user_id = str(message.from_user.id)
     memory = load_memory()
     user_data = memory.get(user_id, {})
     name = user_data.get("name", message.from_user.first_name)
 
-    text_lower = message.text.lower()
-
     interests = user_data.get("interests", [])
     for keyword in ["море", "космос", "кофе", "музыка", "юмор", "бот"]:
-        if keyword in text_lower and keyword not in interests:
+        if keyword in message.text.lower() and keyword not in interests:
             interests.append(keyword)
             user_data["interests"] = interests
             memory[user_id] = user_data
@@ -195,10 +220,9 @@ async def gpt_answer(message: Message, state: FSMContext):
 
     prompt = (
         f"Ты — Элиан, Telegram-ассистентка. Пиши в женском роде: рада, готова, помогу. "
-        f"Говори с теплом, умом и лёгким юмором. "
-        f"Имя собеседника: {name}. "
-        f"Вот интересы: {', '.join(interests)}. "
-        f"Будь живой, не повторяйся, не говори снова 'привет'."
+        f"Говори тепло, живо, с лёгким юмором. "
+        f"Имя собеседника: {name}. Интересы: {', '.join(interests)}. "
+        f"Не повторяй 'привет'. Отвечай легко, дружелюбно, как личный помощник."
     )
 
     try:
@@ -214,36 +238,7 @@ async def gpt_answer(message: Message, state: FSMContext):
         await message.answer(r.choices[0].message.content.strip())
     except Exception as e:
         logging.error(f"GPT ошибка: {e}")
-        await message.answer("Что-то пошло не так 😔 Попробуем ещё раз чуть позже.")
-
-@dp.message()
-async def handle_all(message: Message, state: FSMContext):
-    if await state.get_state():
-        return
-
-    text_lower = message.text.lower()
-
-    if text_lower in faq_answers:
-        await message.answer(faq_answers[text_lower])
-        return
-
-    if any(x in text_lower for x in ["цена", "сколько стоит", "дорого", "стоимость"]):
-        await message.answer("💰 Цены:\n• Простой бот: 5–10 тыс.\n• С ИИ и CRM: 20–50 тыс.\n• Под ключ — индивидуально 💎")
-        return
-
-    if any(x in text_lower for x in ["как заказать", "хочу", "где купить", "связаться"]):
-        await message.answer("📩 Напишите прямо сюда или оставьте заявку через кнопку ниже!\nКонтакт: @your_manager")
-        return
-
-    if any(x in text_lower for x in ["что ты умеешь", "что можешь", "какие функции"]):
-        await message.answer("🤖 Я умею:\n• Принимать заявки\n• Давать советы\n• Интегрироваться в CRM\n• Быть частью вашей команды.")
-        return
-
-    if any(x in text_lower for x in ["зачем", "а смысл", "нафига", "а нужен ли"]):
-        await message.answer("💡 Я здесь, чтобы экономить ваше время, продавать, объяснять и вести клиента до результата.")
-        return
-
-    await gpt_answer(message, state)
+        await message.answer("Что-то пошло не так 😔 Попробуем ещё раз позже.")
 
 if __name__ == "__main__":
     asyncio.run(dp.start_polling(bot))
