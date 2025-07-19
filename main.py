@@ -60,9 +60,13 @@ start_keyboard = InlineKeyboardMarkup(inline_keyboard=[
 
 @dp.message(F.text == "/start")
 async def start_handler(message: Message):
+    memory = load_memory()
+    user_id = str(message.from_user.id)
+    name = memory.get(user_id, {}).get("name")
     photo = FSInputFile("images/photo2.jpg")
+    greeting = f"С возвращением, {name}! 😊" if name else "Добро пожаловать, босс 😎"
     caption = (
-        "Добро пожаловать, босс 😎\n\n"
+        f"{greeting}\n\n"
         "Я Элиан — Telegram-ассистентка. Готова помочь с презентацией, заявкой или просто поболтать\n\n"
         "Я умею:\n"
         "— вести диалог с интересом и уважением 🧠\n"
@@ -82,7 +86,7 @@ async def faq_handler(callback: CallbackQuery):
     text = "Часто задаваемые вопросы:\n\n"
     for key, question in faq_data.items():
         text += f"{key}. {question}\n"
-    text += "\nНапишите цифру или сам вопрос. Отвечу честно и по делу."
+    text += "\nНапишите цифру или сам вопрос — я с радостью отвечу 💕"
     await callback.message.answer(text)
 
 @dp.callback_query(F.data == "feedback")
@@ -105,7 +109,7 @@ async def form_start(callback: CallbackQuery):
     user_id = str(callback.from_user.id)
     memory[user_id] = {"stage": "name"}
     save_memory(memory)
-    await callback.message.answer("Как к вам обращаться? (Например: Алексей)")
+    await callback.message.answer("Как мне к вам обращаться, сэр? 😊")
 
 @dp.callback_query(F.data == "chat")
 async def chat_mode(callback: CallbackQuery):
@@ -113,7 +117,7 @@ async def chat_mode(callback: CallbackQuery):
     user_id = str(callback.from_user.id)
     memory[user_id] = {"stage": "chat"}
     save_memory(memory)
-    await callback.message.answer("Можем просто пообщаться. Спрашивайте что угодно 😊")
+    await callback.message.answer("Я рядом, можем просто пообщаться. Спросите что угодно 🌸")
 
 @dp.message()
 async def ai_handler(message: Message):
@@ -121,9 +125,10 @@ async def ai_handler(message: Message):
     memory = load_memory()
     session = memory.get(user_id, {})
     text = message.text.strip()
+    name = session.get("name")
 
     if not text or set(text.lower()) <= set("йцукенгшщзхъэждлорпавыфячсмитьбю "):
-        await message.answer("Не совсем понял, босс. Попробуйте иначе 😅")
+        await message.answer("Мне не совсем понятно, что вы имели в виду. Можете уточнить, пожалуйста? 💁‍♀️")
         return
 
     for key, question in faq_data.items():
@@ -131,7 +136,7 @@ async def ai_handler(message: Message):
             response = await openai_client.chat.completions.create(
                 model="gpt-4",
                 messages=[
-                    {"role": "system", "content": "Ты Telegram-ассистентка по имени Элиан. Отвечай на FAQ кратко, тепло и с пользой."},
+                    {"role": "system", "content": "Ты Telegram-ассистентка по имени Элиан. Отвечай на FAQ кратко, тепло, с предложением перейти к заявке."},
                     {"role": "user", "content": question}
                 ],
                 temperature=0.6
@@ -142,15 +147,15 @@ async def ai_handler(message: Message):
     if session.get("stage") == "name":
         session["name"] = text
         session["stage"] = "goal"
-        await message.answer("Что вы хотите создать? (например: Telegram-бот для записи в салон)")
+        await message.answer("Что вы хотите создать, сэр? Например: Telegram-бот для записи в салон ✨")
     elif session.get("stage") == "goal":
         session["goal"] = text
         session["stage"] = "price"
-        await message.answer("Есть бюджет или ориентир? (Например: до 30 000 ₽)")
+        await message.answer("Есть ли у вас ориентир по бюджету? Например: до 30 000 ₽ 💸")
     elif session.get("stage") == "price":
         session["price"] = text
         session["stage"] = "media"
-        await message.answer("Есть фото/видео/ссылка на ваш проект? (Можно прислать ссылку или описание)")
+        await message.answer("Есть фото, видео или ссылка на ваш проект? Можно просто описание ✍️")
     elif session.get("stage") == "media":
         session["media"] = text
         session["stage"] = "done"
@@ -164,10 +169,18 @@ async def ai_handler(message: Message):
             f"<b>Telegram:</b> @{message.from_user.username or '—'}"
         )
         await bot.send_message(chat_id=OWNER_ID, text=text)
-        await message.answer("Спасибо, босс! Ваша заявка отправлена, скоро свяжемся 👑")
+        await message.answer("Спасибо большое, ваша заявка отправлена 🌹 Я скоро передам всё моему создателю!")
     else:
-        messages: list[ChatCompletionMessageParam] = [
-            {"role": "system", "content": "Ты умная и обаятельная Telegram-ассистентка Элиан. Отвечай с теплом, логикой, примерами. Стиль: ассистент за 150к. Не будь шаблонной, но уважай пользователя."},
+        system_prompt = (
+            f"Ты умная и обаятельная Telegram-ассистентка по имени Элиан. Говоришь с теплом, добротой и харизмой. "
+            f"Ты работаешь в команде разработчика, который создал @DetailingShowroomBot и @santafe2025_bot. "
+            f"Обращайся по имени, если оно известно. Предлагай помощь, рассказывай, чем можешь быть полезна. "
+            f"Можешь подсказать, какие услуги подойдут, или предложить оставить заявку."
+        )
+        if name:
+            text = f"{name}, {text}"
+        messages = [
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": text}
         ]
         response = await openai_client.chat.completions.create(
