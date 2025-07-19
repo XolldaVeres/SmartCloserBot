@@ -7,7 +7,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import (
     Message, CallbackQuery, FSInputFile,
-    InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMedia
+    InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 )
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
@@ -172,3 +172,27 @@ async def feedback(call):
     except:
         await call.message.answer("Пока нет отзывов, но скоро добавим 💬")
     await call.answer()
+
+@dp.callback_query(F.data == "faq")
+async def handle_faq(call: CallbackQuery):
+    await call.message.answer("Часто задаваемые вопросы. Выберите номер или задайте свой:")
+    for key, value in faq_answers.items():
+        await call.message.answer(f"{key}. {value.splitlines()[0]}")
+    await call.answer()
+
+@dp.message()
+async def handle_faq_response(message: Message):
+    text = message.text.strip()
+    if text in faq_answers:
+        await message.answer(faq_answers[text])
+    elif "сто" in text.lower() and "содерж" in text.lower():
+        await message.answer(faq_answers["8"])
+    elif "никто не пишет" in text.lower():
+        await message.answer(faq_answers["5"])
+    elif "сложно" in text.lower():
+        await message.answer(faq_answers["6"])
+    else:
+        await message.answer("⚡ Я всё ещё учусь. Можете задать вопрос по-другому или нажмите /start для меню.")
+
+if __name__ == "__main__":
+    asyncio.run(dp.start_polling(bot))
