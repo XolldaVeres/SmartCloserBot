@@ -1,3 +1,54 @@
+import os
+import json
+import logging
+import asyncio
+from dotenv import load_dotenv
+from aiogram import Bot, Dispatcher, F
+from aiogram.enums import ParseMode
+from aiogram.types import (
+    Message, CallbackQuery, FSInputFile, InputMediaPhoto,
+    InlineKeyboardButton, InlineKeyboardMarkup
+)
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.client.default import DefaultBotProperties
+from openai import AsyncOpenAI
+
+load_dotenv()
+
+TOKEN = os.getenv("TOKEN")
+OWNER_ID = int(os.getenv("OWNER_ID"))
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
+logging.basicConfig(level=logging.INFO)
+
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher(storage=MemoryStorage())
+openai_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+
+request_phrases = ["заявка", "оставить", "бот", "купить", "сделать", "хочу", "нужен", "разработать"]
+cancel_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="❌ Отмена", callback_data="chat")]
+])
+faq_data = {
+    "1": "Что умеет бот?",
+    "2": "Сколько стоит?",
+    "3": "Как происходит настройка?",
+    "4": "Можно ли изменить дизайн?",
+    "5": "Сложно ли управлять ботом?"
+}
+
+if not os.path.exists("memory.json"):
+    with open("memory.json", "w", encoding="utf-8") as f:
+        json.dump({}, f)
+
+def load_memory():
+    with open("memory.json", "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def save_memory(data):
+    with open("memory.json", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
 @dp.callback_query(F.data == "faq")
 async def faq_handler(callback: CallbackQuery):
     text = "Часто задаваемые вопросы:\n\n"
