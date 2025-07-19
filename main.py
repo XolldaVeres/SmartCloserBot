@@ -2,17 +2,18 @@ import os
 import json
 import logging
 import asyncio
+from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
 from aiogram.types import (
     Message, FSInputFile, CallbackQuery, InputMediaPhoto,
-    InlineKeyboardButton, InlineKeyboardMarkup
+    InputMediaVideo, InputMediaDocument, InlineKeyboardButton,
+    InlineKeyboardMarkup
 )
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 from openai import AsyncOpenAI
-from openai.types.chat import ChatCompletionMessageParam
 
 load_dotenv()
 
@@ -54,6 +55,7 @@ start_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📌 Частые вопросы", callback_data="faq")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
     [InlineKeyboardButton(text="🗨 Просто пообщаться", callback_data="chat")],
+    [InlineKeyboardButton(text="📞 Связаться", callback_data="contacts")],
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
@@ -81,6 +83,10 @@ async def start_handler(message: Message):
     )
     await message.answer_photo(photo, caption=caption, reply_markup=start_keyboard)
 
+@dp.callback_query(F.data == "contacts")
+async def contacts_handler(callback: CallbackQuery):
+    await callback.message.answer("📞 Контакты:\n@CVmorion\n89990804597")
+
 @dp.callback_query(F.data == "faq")
 async def faq_handler(callback: CallbackQuery):
     text = "Часто задаваемые вопросы:\n\n"
@@ -107,9 +113,9 @@ async def use_cases_handler(callback: CallbackQuery):
 async def form_start(callback: CallbackQuery):
     memory = load_memory()
     user_id = str(callback.from_user.id)
-    memory[user_id] = {"stage": "name"}
+    memory[user_id] = {"stage": "name", "attachments": []}
     save_memory(memory)
-    await callback.message.answer("Как мне к вам обращаться, сэр? 😊")
+    await callback.message.answer("📝 Представьтесь, пожалуйста. Как вас зовут или как можно обращаться?")
 
 @dp.callback_query(F.data == "chat")
 async def chat_mode(callback: CallbackQuery):
@@ -124,11 +130,26 @@ async def ai_handler(message: Message):
     user_id = str(message.from_user.id)
     memory = load_memory()
     session = memory.get(user_id, {})
-    text = message.text.strip()
+    text = message.text.strip() if message.text else ""
     name = session.get("name")
+    stage = session.get("stage")
 
-    if not text or set(text.lower()) <= set("йцукенгшщзхъэждлорпавыфячсмитьбю "):
-        await message.answer("Мне не совсем понятно, что вы имели в виду. Можете уточнить, пожалуйста? 💁‍♀️")
+    if stage == "media" and (message.photo or message.document or message.video):
+        file_id = (
+            message.photo[-1].file_id if message.photo else
+            message.document.file_id if message.document else message.video.file_id
+        )
+        session.setdefault("attachments", []).append(file_id)
+        memory[user_id] = session
+        save_memory(memory)
+        await message.answer("Файл принят! Можете прислать ещё, или просто напишите описание проекта 📝")
+        return
+
+    if not text and stage not in ("chat", "name", "goal", "price", "media"):
+        await message.answer("Хм... Похоже, это не совсем текст 😅 Попробуйте ещё раз?")
+        return
+    if len(text) < 2 and stage not in ("chat", "name", "goal", "price", "media"):
+        await message.answer("Фраза получилась слишком короткой 🤔 Напишите чуть подробнее, я постараюсь понять!")
         return
 
     for key, question in faq_data.items():
@@ -136,46 +157,53 @@ async def ai_handler(message: Message):
             response = await openai_client.chat.completions.create(
                 model="gpt-4",
                 messages=[
-                    {"role": "system", "content": "Ты Telegram-ассистентка по имени Элиан. Отвечай на FAQ кратко, тепло, с предложением перейти к заявке."},
+                    {"role": "system", "content": "Ты Telegram-ассистентка по имени Элиан. Отвечай на FAQ понятно, с теплотой и ссылкой на заявку."},
                     {"role": "user", "content": question}
                 ],
                 temperature=0.6
             )
-            await message.answer(response.choices[0].message.content)
+            await message.answer(response.choices[0].message.content + "\n\nЕсли хотите — можем сразу оформить заявку 📋")
             return
 
-    if session.get("stage") == "name":
+    if stage == "name":
         session["name"] = text
         session["stage"] = "goal"
-        await message.answer("Что вы хотите создать, сэр? Например: Telegram-бот для записи в салон ✨")
-    elif session.get("stage") == "goal":
+        await message.answer("✨ Что вы хотите реализовать? Например: Telegram-бот для салона красоты")
+    elif stage == "goal":
         session["goal"] = text
         session["stage"] = "price"
-        await message.answer("Есть ли у вас ориентир по бюджету? Например: до 30 000 ₽ 💸")
-    elif session.get("stage") == "price":
+        await message.answer("💸 Примерный бюджет? Например: до 30 000 ₽")
+    elif stage == "price":
         session["price"] = text
         session["stage"] = "media"
-        await message.answer("Есть фото, видео или ссылка на ваш проект? Можно просто описание ✍️")
-    elif session.get("stage") == "media":
+        await message.answer("📎 У вас есть материалы или примеры? Пришлите фото, файл, ссылку или просто опишите проект ✍️")
+    elif stage == "media":
         session["media"] = text
         session["stage"] = "done"
-        memory[user_id] = session
-        save_memory(memory)
-        text = (
-            f"<b>Новая заявка от {session.get('name')}</b>\n\n"
-            f"<b>Цель:</b> {session.get('goal')}\n"
-            f"<b>Бюджет:</b> {session.get('price')}\n"
-            f"<b>Материалы:</b> {session.get('media')}\n"
-            f"<b>Telegram:</b> @{message.from_user.username or '—'}"
+        username = message.from_user.username or "—"
+        tg_link = f"@{username}" if username else "—"
+        attachments = session.get("attachments", [])
+        text_out = (
+            f"<b>Новая заявка от {session['name']}</b>\n\n"
+            f"<b>Цель:</b> {session['goal']}\n"
+            f"<b>Бюджет:</b> {session['price']}\n"
+            f"<b>Материалы:</b> {session['media']}\n"
+            f"{'📎 Файлы: есть' if attachments else ''}\n"
+            f"<b>Telegram:</b> {tg_link}\n"
+            f"<b>ID:</b> {user_id}"
         )
-        await bot.send_message(chat_id=OWNER_ID, text=text)
-        await message.answer("Спасибо большое, ваша заявка отправлена 🌹 Я скоро передам всё моему создателю!")
+        await bot.send_message(chat_id=OWNER_ID, text=text_out)
+        for file_id in attachments:
+            await bot.send_document(chat_id=OWNER_ID, document=file_id)
+        await message.answer("Спасибо большое, ваша заявка отправлена 🌹 Если будет что-то ещё — пишите в любое время!")
     else:
         system_prompt = (
-            f"Ты умная и обаятельная Telegram-ассистентка по имени Элиан. Говоришь с теплом, добротой и харизмой. "
-            f"Ты работаешь в команде разработчика, который создал @DetailingShowroomBot и @santafe2025_bot. "
-            f"Обращайся по имени, если оно известно. Предлагай помощь, рассказывай, чем можешь быть полезна. "
-            f"Можешь подсказать, какие услуги подойдут, или предложить оставить заявку."
+            "Ты — Telegram-ассистентка по имени Элиан. "
+            "Ты общаешься тепло, живо, с лёгким юмором. "
+            "Если спрашивают про цены — говори: от 10 000 ₽, кастомизация от 3 000 ₽, под ключ от 50 000 ₽. "
+            "Контакты — @CVmorion и 89990804597. "
+            "Не уводи к другим ботам. Отвечай по делу, но не сухо. "
+            "Можешь пошутить, поддержать, помочь с выбором услуги, пригласить оставить заявку."
         )
         if name:
             text = f"{name}, {text}"
@@ -189,6 +217,7 @@ async def ai_handler(message: Message):
             temperature=0.75
         )
         await message.answer(response.choices[0].message.content)
+
     memory[user_id] = session
     save_memory(memory)
 
