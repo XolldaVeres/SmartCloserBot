@@ -199,7 +199,9 @@ async def feedback_handler(callback: CallbackQuery):
         InputMediaPhoto(FSInputFile("images/reviews/phot1.jpg")),
         InputMediaPhoto(FSInputFile("images/reviews/phot2.jpg")),
         InputMediaPhoto(FSInputFile("images/reviews/phot3.jpg")),
-        InputMediaPhoto(FSInputFile("images/reviews/phot4.jpg"))
+        InputMediaPhoto(FSInputFile("images/reviews/phot4.jpg")),
+        InputMediaPhoto(FSInputFile("images/reviews/phot5.jpg")),
+        InputMediaPhoto(FSInputFile("images/reviews/phot6.jpg"))
     ]
     await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
     await callback.message.answer_media_group(album)
