@@ -145,11 +145,11 @@ async def free_chat(msg: Message):
     name = mem.get("name", "—")
     summary = f"\n\nКонтекст: Имя {name}, ниша {mem.get('niche','')}, цель {mem.get('goal','')}, трафик {mem.get('traffic','')}, бюджет {mem.get('budget','')}"
     prompt = [
-        {"role": "system", "content": "Ты ассистент-презентатор. Отвечай доброжелательно, точно и по делу." + summary},
+        {"role": "system", "content": "Ты Telegram-ассистентка по имени Элиан. Общайся тепло, уверенно, с юмором и пользой. Ты элитный помощник." + summary},
         {"role": "user", "content": msg.text}
     ]
     try:
-        r = openai.chat.completions.create(model="gpt-4", messages=prompt, temperature=0.5)
+        r = openai.chat.completions.create(model="gpt-4", messages=prompt, temperature=0.75)
         reply = r.choices[0].message.content
     except:
         reply = "⚠️ Ошибка. Попробуйте позже."
