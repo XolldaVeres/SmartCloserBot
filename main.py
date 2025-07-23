@@ -44,9 +44,8 @@ class Form(StatesGroup):
 main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="Оставить заявку ✍️", callback_data="start_form")],
     [InlineKeyboardButton(text="📌 Вопросы", callback_data="faq")],
-    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
     [InlineKeyboardButton(text="💬 Просто пообщаться", callback_data="chat")],
-    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
+    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="offer")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
 
@@ -79,13 +78,16 @@ def get_memory(user_id: int):
         for row in sheet_memory.get_all_records():
             if str(row.get("id")) == str(user_id):
                 return row
-    except:
-        return {}
+    except Exception as e:
+        print("get_memory error:", e)
     return {}
 
 def save_chat_message(user_id: int, name: str, text: str):
     now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
-    sheet_chat.append_row([now, name, str(user_id), text])
+    try:
+        sheet_chat.append_row([now, name, str(user_id), text])
+    except Exception as e:
+        print("save_chat_message error:", e)
 
 def extract_fields_from_text(text: str) -> dict:
     result = {}
@@ -109,20 +111,38 @@ async def start_handler(msg: Message, state: FSMContext):
     caption = (
         "💎 Привет, солнце 🌞\n\n"
         "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
-        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
-        "Вот 4 живых примера, которые уже приносят заявки:\n\n"
-        "🛋 @SofaMasterBot — студия по продаже диванов\n"
-        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
-        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n"
-        "🎓 @santafe2025_bot — франшиза детского сада\n\n"
-        "📌 Все боты работают сами:\n"
-        "• ведут расписание и память\n"
-        "• отвечают на вопросы\n"
-        "• продают услуги\n"
-        "• напоминают клиенту\n\n"
-        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
+        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов:\n\n"
+        "🛋 @SofaMasterBot\n"
+        "🚘 @DetailingShowroomBot\n"
+        "🎀 @SmartCloser15Bot\n"
+        "🎓 @santafe2025_bot\n\n"
+        "📌 Все они сами:\n• ведут клиентов\n• напоминают\n• продают\n• отвечают на вопросы\n\n"
+        "Хочешь такого же? Нажми кнопку ниже и расскажи о себе ✍️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
+
+@router.callback_query(F.data == "offer")
+async def send_offer(call: CallbackQuery):
+    text = (
+        "👋 Привет!\n\n"
+        "Если хочешь Telegram-бота, который работает — вот примеры:\n"
+        "🛋 @SofaMasterBot\n"
+        "🚘 @DetailingShowroomBot\n"
+        "🎀 @SmartCloser15Bot\n\n"
+        "📌 Все они:\n"
+        "✅ Принимают заявки 24/7\n"
+        "✅ Расписание + напоминания\n"
+        "✅ Встроенный AI, CRM, отчёты\n\n"
+        "🎯 Пакеты:\n\n"
+        "🔥 STARTER — 30 000 ₽\n• Заявки + AI-ответы\n\n"
+        "🚀 BUSINESS — 45 000 ₽\n• Всё из STARTER + расписание\n\n"
+        "👑 ULTIMATE — 75 000 ₽\n• Всё из BUSINESS + оплата, CRM, панель\n\n"
+        "⚠️ Сейчас акция: от 150 000 ₽ → от 30 000 ₽\n"
+        "🎁 Бонусы: –5000 ₽ за друга, –3000 ₽ за наш тег\n"
+        "Пиши 👉 @CVmorion"
+    )
+    await call.message.answer(text)
+    await call.answer()
 
 @router.message()
 async def free_chat(msg: Message):
@@ -130,19 +150,24 @@ async def free_chat(msg: Message):
         memory = get_memory(msg.from_user.id)
         name = memory.get("name", "")
         context = f"Имя: {name}, Ниша: {memory.get('niche')}, Цель: {memory.get('goal')}, Трафик: {memory.get('traffic')}, Бюджет: {memory.get('budget')}"
-        prompt = [
-            {"role": "system", "content": "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная и харизматичная девушка с лёгким юмором. Не используй 'я рад/рада', 'должен/должна'. Ты тепло поддерживаешь, мотивируешь и аккуратно подталкиваешь к заказу Telegram-бота. Используй информацию о клиенте: " + context},
-            {"role": "user", "content": msg.text}
-        ]
         save_chat_message(msg.from_user.id, name, msg.text)
         extracted = extract_fields_from_text(msg.text)
         for key, val in extracted.items():
             save_memory(msg.from_user.id, key, val)
+
+        trigger_words = ["цена", "стоимость", "пакет", "тариф", "бот готовый", "продажа"]
+        if any(word in msg.text.lower() for word in trigger_words):
+            await msg.answer("Если интересно, расскажу про тарифы 💰 — или нажми кнопку ниже!")
+
+        prompt = [
+            {"role": "system", "content": "Ты — Telegram-ассистентка Элиан. Общайся как умная, уверенная девушка с лёгким юмором. Не говори 'я рад/рада' и 'должен/должна'. Помогай и подталкивай к заказу Telegram-бота. Вот данные о человеке: " + context},
+            {"role": "user", "content": msg.text}
+        ]
         r = openai.chat.completions.create(model="gpt-4", messages=prompt, temperature=0.8)
         await msg.answer(r.choices[0].message.content)
     except Exception as e:
-        await msg.answer("⚠️ Упс, возникла ошибка. Попробуй позже.")
         print("free_chat error:", e)
+        await msg.answer("⚠️ Упс, что-то пошло не так. Попробуй позже, хорошо?")
 
 async def main():
     await dp.start_polling(bot)
