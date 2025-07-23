@@ -72,6 +72,15 @@ def get_memory(user_id: int):
             return row
     return {}
 
+start_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="Оставить заявку ✍️", callback_data="start_form")],
+    [InlineKeyboardButton(text="📌 Вопросы", callback_data="faq")],
+    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
+    [InlineKeyboardButton(text="💬 Просто пообщаться", callback_data="chat")],
+    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
+    [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
+])
+
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
@@ -90,10 +99,7 @@ async def start_handler(msg: Message, state: FSMContext):
         "• напоминают клиенту\n\n"
         "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
     )
-    buttons = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📝 Оставить заявку", callback_data="start_form")]
-    ])
-    await msg.answer_photo(photo=photo, caption=caption, reply_markup=buttons)
+    await msg.answer_photo(photo=photo, caption=caption, reply_markup=start_keyboard)
 
 @router.callback_query(F.data == "start_form")
 async def form_start(callback: CallbackQuery, state: FSMContext):
