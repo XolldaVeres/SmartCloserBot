@@ -119,11 +119,11 @@ def extract_fields_from_text(text: str) -> dict:
 async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
     caption = (
-        "💎 Привет, солнце 🌞\n\n"
+        "💫 Привет, солнце 🌞\n\n"
         "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
         "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
         "Вот 4 живых примера, которые уже приносят заявки:\n\n"
-        "🛋 @SofaMasterBot — студия по продаже диванов\n"
+        "🏦 @SofaMasterBot — студия по продаже диванов\n"
         "🚘 @DetailingShowroomBot — детейлинг-студия\n"
         "🎀 @SmartCloser15Bot — я сама, презентационный бот\n"
         "🎓 @santafe2025_bot — франшиза детского сада\n\n"
@@ -135,8 +135,6 @@ async def start_handler(msg: Message, state: FSMContext):
         "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
-
-# остальные хендлеры без изменений (как ранее)
 
 async def main():
     await dp.start_polling(bot)
