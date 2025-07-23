@@ -74,7 +74,7 @@ def get_memory(user_id: int):
 
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
-    photo = FSInputFile("images/photo1.jpg")
+    photo = FSInputFile("images/photo2.jpg")
     caption = (
         "👋 Привет!\n"
         "Я <b>Элиан</b> — Telegram-ассистентка, которая умеет продавать и удивлять 😌\n"
