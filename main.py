@@ -66,7 +66,7 @@ async def set_reminder(chat_id: int, text: str, dt: datetime):
     delay = (dt - datetime.now(TZ)).total_seconds()
     if delay > 0:
         await asyncio.sleep(delay)
-        await bot.send_message(chat_id, f"⏰ Напоминание: {text}")
+        await bot.send_message(chat_id, f"\u23f0 Напоминание: {text}")
 
 def save_memory(user_id: int, field: str, value: str):
     records = sheet_memory.get_all_records()
@@ -99,14 +99,14 @@ def get_memory(user_id: int):
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     text = (
-        "👋 Привет!\n"
-        "Я Элиан — Telegram-ассистентка, которая умеет продавать и удивлять 😌\n"
+        "\ud83d\udc4b Привет!\n"
+        "Я Элиан — Telegram-ассистентка, которая умеет продавать и удивлять \ud83d\ude0c\n"
         "Хочешь такого же бота, который работает 24/7 и приносит заявки каждый день?\n\n"
         "Вот 3 живых примера, которые уже приносят заявки:\n\n"
-        "🛋 @SofaMasterBot — студия по продаже диванов\n"
-        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
-        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n\n"
-        "📌 Все боты работают сами:\n"
+        "\ud83d\udecb @SofaMasterBot — студия по продаже диванов\n"
+        "\ud83d\ude98 @DetailingShowroomBot — детейлинг-студия\n"
+        "\ud83c\udf80 @SmartCloser15Bot — я сама, презентационный бот\n\n"
+        "\ud83d\udccc Все боты работают сами:\n"
         "• ведут расписание и память\n"
         "• отвечают на вопросы\n"
         "• продают услуги\n"
@@ -114,7 +114,7 @@ async def start_handler(msg: Message, state: FSMContext):
         "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
     )
     buttons = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📝 Оставить заявку", callback_data="start_form")]
+        [InlineKeyboardButton(text="\ud83d\udcdd Оставить заявку", callback_data="start_form")]
     ])
     photo = FSInputFile("images/photo2.jpg")
     await msg.answer_photo(photo, caption=text, reply_markup=buttons)
@@ -133,8 +133,6 @@ async def step_name(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text)
     await msg.answer("Сфера или ниша? (например: студия, СТО, клиника)")
     await state.set_state(Form.niche)
-
-# остальные шаги формы не меняем, они работают корректно, при желании можно вставить save_chat_message в каждый шаг для логов
 
 @router.message()
 async def free_chat(msg: Message):
