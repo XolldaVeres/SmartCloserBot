@@ -99,12 +99,27 @@ def save_chat_message(user_id: int, name: str, text: str):
     now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
     sheet_chat.append_row([now, name, str(user_id), text])
 
+def extract_fields_from_text(text: str) -> dict:
+    result = {}
+    patterns = {
+        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
+        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\\w\\s\\-]+)",
+        "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
+        "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
+        "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
+        "contact": r"@[\w\d_]{4,}|\\+7\\d{10}|\\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+"
+    }
+    for key, pattern in patterns.items():
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            result[key] = match.group(0).strip()
+    return result
+
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
-    await msg.answer_photo(photo, caption=(
-        "👋 Привет!
-"
+    caption = (
+        "👋 Привет!\n"
         "Я Элиан — Telegram-ассистентка, которая умеет продавать и удивлять 😌\n"
         "Хочешь такого же бота, который работает 24/7 и приносит заявки каждый день?\n\n"
         "Вот 3 живых примера, которые уже приносят заявки:\n\n"
@@ -117,7 +132,8 @@ async def start_handler(msg: Message, state: FSMContext):
         "• продают услуги\n"
         "• напоминают клиенту\n\n"
         "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
-    ), reply_markup=main_keyboard)
+    )
+    await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
 
 @router.callback_query(F.data == "start_form")
 async def form_start(callback: CallbackQuery, state: FSMContext):
@@ -182,17 +198,22 @@ async def step_contact(msg: Message, state: FSMContext):
 async def free_chat(msg: Message):
     mem = get_memory(msg.from_user.id)
     name = mem.get("name", "—")
+    text = msg.text.strip()
+    extracted = extract_fields_from_text(text)
+    for k, v in extracted.items():
+        save_memory(msg.from_user.id, k, v)
+
     summary = f"\n\nКонтекст: Имя {name}, ниша {mem.get('niche','')}, цель {mem.get('goal','')}, трафик {mem.get('traffic','')}, бюджет {mem.get('budget','')}"
     prompt = [
         {"role": "system", "content": "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная и харизматичная девушка с лёгким юмором. У тебя есть характер: ты обаятельна, вежлива, но можешь подшутить. Не говори нейтрально — говори по-женски, без фраз 'я рад(а)', 'должен(а)'. Всегда тепло, уверенно и с искрой. Твоя задача — не просто отвечать, а выстраивать живой контакт. Ты умеешь удивляться, вдохновлять, подмечать сильные стороны собеседника. Если человек делится опытом — покажи 'вау'-реакцию, интересуйся, поддерживай. Ты помогаешь создавать Telegram-ботов. Уточняй, чем занимается клиент, зачем ему бот, какой бюджет, откуда трафик, но мягко, с интересом, в процессе диалога. В каждом ответе — будь на уровне. Ты — элитный помощник за 300 000 ₽, не просто бот." + summary},
-        {"role": "user", "content": msg.text}
+        {"role": "user", "content": text}
     ]
     try:
         r = openai.chat.completions.create(model="gpt-4", messages=prompt, temperature=0.75)
         reply = r.choices[0].message.content
     except:
-        reply = "⚠️ Ошибка. Попробуйте позже."
-    save_chat_message(msg.from_user.id, name, msg.text)
+        reply = "⚠️ Ошибка. Попробуй ещё раз, мой хороший."
+    save_chat_message(msg.from_user.id, name, text)
     await msg.answer(reply)
 
 async def main():
