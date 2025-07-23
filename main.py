@@ -47,7 +47,6 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
-
 def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
     if field not in headers:
@@ -177,7 +176,6 @@ async def process_contact(msg: Message, state: FSMContext):
     )
     await msg.answer("✨ Готово! Заявка записана — скоро свяжусь. Ты супер 😎")
     await state.clear()
-
 @router.callback_query(F.data == "services")
 async def services_handler(callback: CallbackQuery):
     await callback.message.answer(
@@ -195,16 +193,13 @@ async def services_handler(callback: CallbackQuery):
 
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(callback: CallbackQuery):
-    album = [
-        InputMediaPhoto(FSInputFile("images/reviews/phot1.jpg")),
-        InputMediaPhoto(FSInputFile("images/reviews/phot2.jpg")),
-        InputMediaPhoto(FSInputFile("images/reviews/phot3.jpg")),
-        InputMediaPhoto(FSInputFile("images/reviews/phot4.jpg")),
-        InputMediaPhoto(FSInputFile("images/reviews/phot5.jpg")),
-        InputMediaPhoto(FSInputFile("images/reviews/phot6.jpg"))
-    ]
-    await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
-    await callback.message.answer_media_group(album)
+    files = sorted(os.listdir("images/reviews"))
+    media = [InputMediaPhoto(FSInputFile(f"images/reviews/{name}")) for name in files if name.endswith((".jpg", ".png"))]
+    if media:
+        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
+        await callback.message.answer_media_group(media)
+    else:
+        await callback.message.answer("❌ Отзывы временно недоступны.")
     await callback.answer()
 
 @router.message()
