@@ -45,26 +45,28 @@ async def set_reminder(chat_id: int, text: str, dt: datetime):
         await bot.send_message(chat_id, f"⏰ Напоминание: {text}")
 
 def save_memory(user_id: int, field: str, value: str):
-    records = sheet_memory.get_all_records()
-    headers = sheet_memory.row_values(1)
+    # Надёжная загрузка структуры
+    try:
+        headers = sheet_memory.row_values(1)
+    except:
+        headers = []
     if not headers:
-        headers = ["id", "name", "niche", "goal", "budget", "contact", "start_ready"]
+        headers = ["id","name","niche","goal","budget","contact","start_ready"]
         sheet_memory.append_row(headers)
     if field not in headers:
         headers.append(field)
         sheet_memory.update("A1", [headers])
-
-    field_index = headers.index(field) + 1
+    # Обновление или добавление
+    records = sheet_memory.get_all_records()
     for idx, row in enumerate(records, start=2):
         if str(row.get("id")) == str(user_id):
-            sheet_memory.update_cell(idx, field_index, value)
+            col = headers.index(field) + 1
+            sheet_memory.update_cell(idx, col, value)
             return
-
-    new_row = {h: "" for h in headers}
-    new_row["id"] = user_id
-    new_row[field] = value
-    values = [new_row.get(h, "") for h in headers]
-    sheet_memory.append_row(values)
+    new_row = ["" for _ in headers]
+    new_row[headers.index("id")] = str(user_id)
+    new_row[headers.index(field)] = value
+    sheet_memory.append_row(new_row)
 
 def get_memory(user_id: int):
     for row in sheet_memory.get_all_records():
@@ -73,7 +75,7 @@ def get_memory(user_id: int):
     return {}
 
 start_keyboard = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text="Оставить заявку ✍️", callback_data="start_form")],
+    [InlineKeyboardButton(text="📝 Оставить заявку", callback_data="start_form")],
     [InlineKeyboardButton(text="📌 Вопросы", callback_data="faq")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
     [InlineKeyboardButton(text="💬 Просто пообщаться", callback_data="chat")],
@@ -103,13 +105,13 @@ async def start_handler(msg: Message, state: FSMContext):
 
 @router.callback_query(F.data == "start_form")
 async def form_start(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
     await callback.message.answer("Как вас зовут? 😊")
     await state.set_state(Form.name)
-    await callback.answer()
 
 @router.message(Form.name)
 async def step_name(msg: Message, state: FSMContext):
-    save_memory(msg.from_user.id, "id", msg.from_user.id)
+    save_memory(msg.from_user.id, "id", str(msg.from_user.id))
     save_memory(msg.from_user.id, "name", msg.text)
     await state.update_data(name=msg.text)
     await msg.answer("Чем занимаетесь? Какая у вас ниша? ✨")
@@ -157,6 +159,28 @@ async def step_start_ready(msg: Message, state: FSMContext):
     await msg.answer("✨ Спасибо! Всё получила. Если что — я тут, можем ещё поболтать 💬")
     asyncio.create_task(set_reminder(msg.chat.id, "связь по заявке", now + timedelta(hours=3)))
     await state.clear()
+
+@router.callback_query(F.data == "faq")
+async def faq_handler(callback: CallbackQuery):
+    await callback.answer()
+    await callback.message.answer("Здесь будут часто задаваемые вопросы.")
+
+@router.callback_query(F.data == "feedback")
+async def feedback_handler(callback: CallbackQuery):
+    await callback.answer()
+    photos = [FSInputFile(f"images/reviews/phot{i}.jpg") for i in range(1,7)]
+    media = [InputMediaPhoto(media=ph) for ph in photos]
+    await bot.send_media_group(callback.message.chat.id, media)
+
+@router.callback_query(F.data == "services")
+async def services_handler(callback):
+    await callback.answer()
+    await callback.message.answer("💼 Услуги и цены: ...")
+
+@router.callback_query(F.data == "use_cases")
+async def use_cases_handler(callback):
+    await callback.answer()
+    await callback.message.answer("📍 Где применяется: ...")
 
 async def main():
     await dp.start_polling(bot)
