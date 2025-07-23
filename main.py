@@ -1,9 +1,9 @@
 import os, json, asyncio, re
-from datetime import datetime, timedelta
+from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputMediaPhoto
+from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -50,39 +50,34 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
 
-faq_data = {
-    "1": "Что ты умеешь как Telegram-бот? 🤖",
-    "2": "Как ты собираешь заявки от клиентов? 📝",
-    "3": "Как Telegram-бот помогает бизнесу? 📈",
-    "4": "Чем ты полезнее обычного сайта? 🖥",
-    "5": "Сколько стоит бот и от чего зависит цена? 💰",
-    "6": "Можно ли продать такого бота дороже? 📊",
-    "7": "Как выделиться с помощью Telegram-бота? 🌟",
-    "8": "Есть примеры готовых решений? 📌"
-}
-
 def save_memory(user_id: int, field: str, value: str):
     try:
         headers = sheet_memory.row_values(1)
         if not headers:
             headers = ["id", "name", "niche", "goal", "traffic", "budget", "contact"]
             sheet_memory.append_row(headers)
+            headers = sheet_memory.row_values(1)
+
         if field not in headers:
             headers.append(field)
             sheet_memory.update("A1", [headers])
 
-        field_index = headers.index(field) + 1
         records = sheet_memory.get_all_records()
-        for idx, row in enumerate(records, start=2):
+        user_row = None
+        for i, row in enumerate(records, start=2):
             if str(row.get("id")) == str(user_id):
-                sheet_memory.update_cell(idx, field_index, value)
-                return
+                user_row = i
+                break
 
-        new_row = {h: "" for h in headers}
-        new_row["id"] = user_id
-        new_row[field] = value
-        values = [new_row.get(h, "") for h in headers]
-        sheet_memory.append_row(values)
+        if user_row:
+            col = headers.index(field) + 1
+            sheet_memory.update_cell(user_row, col, value)
+        else:
+            new_row = [""] * len(headers)
+            new_row[headers.index("id")] = str(user_id)
+            if field in headers:
+                new_row[headers.index(field)] = value
+            sheet_memory.append_row(new_row)
     except Exception as e:
         print("save_memory error:", e)
 
@@ -103,11 +98,11 @@ def extract_fields_from_text(text: str) -> dict:
     result = {}
     patterns = {
         "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
-        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\\w\\s\\-]+)",
+        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
         "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
         "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
         "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
-        "contact": r"@[\w\d_]{4,}|\\+7\\d{10}|\\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+"
+        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
     }
     for key, pattern in patterns.items():
         match = re.search(pattern, text, re.IGNORECASE)
