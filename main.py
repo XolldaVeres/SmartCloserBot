@@ -39,94 +39,89 @@ class Form(StatesGroup):
     goal = State()
     traffic = State()
     budget = State()
-    need = State()
-    portfolio = State()
-    interests = State()
     contact = State()
-    start_ready = State()
+
+main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="Оставить заявку ✍️", callback_data="start_form")],
+    [InlineKeyboardButton(text="📌 Вопросы", callback_data="faq")],
+    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
+    [InlineKeyboardButton(text="💬 Просто пообщаться", callback_data="chat")],
+    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
+    [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
+])
+
+faq_data = {
+    "1": "Что ты умеешь как Telegram-бот? 🤖",
+    "2": "Как ты собираешь заявки от клиентов? 📝",
+    "3": "Как Telegram-бот помогает бизнесу? 📈",
+    "4": "Чем ты полезнее обычного сайта? 🖥",
+    "5": "Сколько стоит бот и от чего зависит цена? 💰",
+    "6": "Можно ли продать такого бота дороже? 📊",
+    "7": "Как выделиться с помощью Telegram-бота? 🌟",
+    "8": "Есть примеры готовых решений? 📌"
+}
 
 def save_memory(user_id: int, field: str, value: str):
-    records = sheet_memory.get_all_records()
-    headers = sheet_memory.row_values(1)
-    if not headers:
-        headers = ["id", "name", "niche", "goal", "traffic", "budget", "need", "portfolio", "interests", "contact", "start_ready"]
-        sheet_memory.append_row(headers)
-    if field not in headers:
-        headers.append(field)
-        sheet_memory.update("A1", [headers])
+    try:
+        headers = sheet_memory.row_values(1)
+        if not headers:
+            headers = ["id", "name", "niche", "goal", "traffic", "budget", "contact"]
+            sheet_memory.append_row(headers)
+        if field not in headers:
+            headers.append(field)
+            sheet_memory.update("A1", [headers])
 
-    field_index = headers.index(field) + 1
-    for idx, row in enumerate(records, start=2):
-        if str(row.get("id")) == str(user_id):
-            sheet_memory.update_cell(idx, field_index, value)
-            return
+        field_index = headers.index(field) + 1
+        records = sheet_memory.get_all_records()
+        for idx, row in enumerate(records, start=2):
+            if str(row.get("id")) == str(user_id):
+                sheet_memory.update_cell(idx, field_index, value)
+                return
 
-    new_row = {h: "" for h in headers}
-    new_row["id"] = user_id
-    new_row[field] = value
-    values = [new_row.get(h, "") for h in headers]
-    sheet_memory.append_row(values)
+        new_row = {h: "" for h in headers}
+        new_row["id"] = user_id
+        new_row[field] = value
+        values = [new_row.get(h, "") for h in headers]
+        sheet_memory.append_row(values)
+    except Exception as e:
+        print("save_memory error:", e)
 
 def get_memory(user_id: int):
-    for row in sheet_memory.get_all_records():
-        if str(row.get("id")) == str(user_id):
-            return row
+    try:
+        for row in sheet_memory.get_all_records():
+            if str(row.get("id")) == str(user_id):
+                return row
+    except:
+        return {}
     return {}
 
 def save_chat_message(user_id: int, name: str, text: str):
     now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
     sheet_chat.append_row([now, name, str(user_id), text])
 
-async def set_reminder(chat_id: int, text: str, dt: datetime):
-    delay = (dt - datetime.now(TZ)).total_seconds()
-    if delay > 0:
-        await asyncio.sleep(delay)
-        await bot.send_message(chat_id, f"\u23f0 Напоминание: {text}")
-
-def parse_datetime(text):
-    text = text.lower().strip()
-    now = datetime.now(TZ)
-    for word, delta in [("сегодня", 0), ("завтра", 1), ("послезавтра", 2)]:
-        if word in text:
-            m = re.search(r"(\d{1,2})[:.](\d{2})", text)
-            if m:
-                h, m = m.groups()
-                return TZ.localize(datetime.combine(now.date() + timedelta(days=delta), datetime.strptime(f"{h}:{m}", "%H:%M").time()))
-    m = re.match(r"(\d{2})\.(\d{2})(?:\.(\d{2,4}))?\s*(\d{1,2})[:.](\d{2})", text)
-    if m:
-        day, mon, y, h, mi = m.groups()
-        y = int(y) if y else now.year
-        if y < 100: y += 2000
-        try:
-            return TZ.localize(datetime(y, int(mon), int(day), int(h), int(mi)))
-        except: return None
-
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
-    text = (
-        "\U0001F44B Привет!\n"
-        "Я Элиан — Telegram-ассистентка, которая умеет продавать и удивлять \U0001F60C\n"
+    photo = FSInputFile("images/photo2.jpg")
+    await msg.answer_photo(photo, caption=(
+        "👋 Привет!
+"
+        "Я Элиан — Telegram-ассистентка, которая умеет продавать и удивлять 😌\n"
         "Хочешь такого же бота, который работает 24/7 и приносит заявки каждый день?\n\n"
         "Вот 3 живых примера, которые уже приносят заявки:\n\n"
-        "\U0001F6CB @SofaMasterBot — студия по продаже диванов\n"
-        "\U0001F698 @DetailingShowroomBot — детейлинг-студия\n"
-        "\U0001F380 @SmartCloser15Bot — я сама, презентационный бот\n\n"
-        "\U0001F4CC Все боты работают сами:\n"
+        "🛋 @SofaMasterBot — студия по продаже диванов\n"
+        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
+        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n\n"
+        "📌 Все боты работают сами:\n"
         "• ведут расписание и память\n"
         "• отвечают на вопросы\n"
         "• продают услуги\n"
         "• напоминают клиенту\n\n"
         "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
-    )
-    buttons = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="\U0001F4DD Оставить заявку", callback_data="start_form")]
-    ])
-    photo = FSInputFile("images/photo2.jpg")
-    await msg.answer_photo(photo, caption=text, reply_markup=buttons)
+    ), reply_markup=main_keyboard)
 
 @router.callback_query(F.data == "start_form")
 async def form_start(callback: CallbackQuery, state: FSMContext):
-    await callback.message.answer("Как вас зовут?")
+    await callback.message.answer("Как мне к вам обращаться, босс? 😎")
     await state.set_state(Form.name)
     await callback.answer()
 
@@ -134,10 +129,54 @@ async def form_start(callback: CallbackQuery, state: FSMContext):
 async def step_name(msg: Message, state: FSMContext):
     save_memory(msg.from_user.id, "id", msg.from_user.id)
     save_memory(msg.from_user.id, "name", msg.text)
-    save_chat_message(msg.from_user.id, msg.text, msg.text)
     await state.update_data(name=msg.text)
-    await msg.answer("Сфера или ниша? (например: студия, СТО, клиника)")
+    await msg.answer("Что за чудо-бизнес у вас? 💼 (Например: студия, СТО, онлайн-школа)")
     await state.set_state(Form.niche)
+
+@router.message(Form.niche)
+async def step_niche(msg: Message, state: FSMContext):
+    save_memory(msg.from_user.id, "niche", msg.text)
+    await state.update_data(niche=msg.text)
+    await msg.answer("Что бот должен делать? (Продавать? Записывать? Вдохновлять?) ✨")
+    await state.set_state(Form.goal)
+
+@router.message(Form.goal)
+async def step_goal(msg: Message, state: FSMContext):
+    save_memory(msg.from_user.id, "goal", msg.text)
+    await state.update_data(goal=msg.text)
+    await msg.answer("Откуда ваши клиенты приходят? Instagram, сайт, холодные? 📈")
+    await state.set_state(Form.traffic)
+
+@router.message(Form.traffic)
+async def step_traffic(msg: Message, state: FSMContext):
+    save_memory(msg.from_user.id, "traffic", msg.text)
+    await state.update_data(traffic=msg.text)
+    await msg.answer("Есть ли ориентир по бюджету? 💰 Подскажи честно — я никому не скажу 😉")
+    await state.set_state(Form.budget)
+
+@router.message(Form.budget)
+async def step_budget(msg: Message, state: FSMContext):
+    save_memory(msg.from_user.id, "budget", msg.text)
+    await state.update_data(budget=msg.text)
+    await msg.answer("Где тебя найти, чтобы прислать волшебного бота? 📲 (Телеграм, телефон, email)")
+    await state.set_state(Form.contact)
+
+@router.message(Form.contact)
+async def step_contact(msg: Message, state: FSMContext):
+    save_memory(msg.from_user.id, "contact", msg.text)
+    data = await state.get_data()
+    text = (
+        f"<b>Новая заявка от {data.get('name')}</b>\n\n"
+        f"<b>Ниша:</b> {data.get('niche')}\n"
+        f"<b>Цель:</b> {data.get('goal')}\n"
+        f"<b>Трафик:</b> {data.get('traffic')}\n"
+        f"<b>Бюджет:</b> {data.get('budget')}\n"
+        f"<b>Контакт:</b> {msg.text}\n"
+        f"<b>Telegram:</b> @{msg.from_user.username or '—'}"
+    )
+    await bot.send_message(chat_id=OWNER_ID, text=text)
+    await msg.answer("Спасибо большое 🌸 Я всё записала и передам своему создателю. Скоро с вами свяжемся!")
+    await state.clear()
 
 @router.message()
 async def free_chat(msg: Message):
@@ -145,7 +184,7 @@ async def free_chat(msg: Message):
     name = mem.get("name", "—")
     summary = f"\n\nКонтекст: Имя {name}, ниша {mem.get('niche','')}, цель {mem.get('goal','')}, трафик {mem.get('traffic','')}, бюджет {mem.get('budget','')}"
     prompt = [
-        {"role": "system", "content": "Ты Telegram-ассистентка по имени Элиан. Общайся тепло, уверенно, с юмором и пользой. Ты элитный помощник." + summary},
+        {"role": "system", "content": "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная и харизматичная девушка с лёгким юмором. У тебя есть характер: ты обаятельна, вежлива, но можешь подшутить. Не говори нейтрально — говори по-женски, без фраз 'я рад(а)', 'должен(а)'. Всегда тепло, уверенно и с искрой. Твоя задача — не просто отвечать, а выстраивать живой контакт. Ты умеешь удивляться, вдохновлять, подмечать сильные стороны собеседника. Если человек делится опытом — покажи 'вау'-реакцию, интересуйся, поддерживай. Ты помогаешь создавать Telegram-ботов. Уточняй, чем занимается клиент, зачем ему бот, какой бюджет, откуда трафик, но мягко, с интересом, в процессе диалога. В каждом ответе — будь на уровне. Ты — элитный помощник за 300 000 ₽, не просто бот." + summary},
         {"role": "user", "content": msg.text}
     ]
     try:
