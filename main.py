@@ -13,6 +13,7 @@ import gspread, pytz
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = int(os.getenv("OWNER_ID"))
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 GOOGLE_SHEET_URL = os.getenv("GOOGLE_SHEET_URL")
 CREDENTIALS_JSON = json.loads(os.getenv("CREDENTIALS_JSON"))
 
@@ -36,6 +37,7 @@ class Form(StatesGroup):
     goal = State()
     budget = State()
     urgency = State()
+    contact = State()
     confirm = State()
 
 main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -49,20 +51,15 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
 async def start(msg: Message):
     photo = FSInputFile("images/photo2.jpg")
     caption = (
-        "💎 Привет, солнце 🌞\n\n"
-        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
-        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
-        "Вот 4 живых примера, которые уже приносят заявки:\n\n"
-        "🛋 @SofaMasterBot\n"
-        "🚘 @DetailingShowroomBot\n"
-        "🎀 @SmartCloser15Bot\n"
-        "🎓 @santafe2025_bot\n\n"
-        "📌 Все боты работают сами:\n"
-        "• ведут расписание и память\n"
-        "• отвечают на вопросы\n"
-        "• продают услуги\n"
-        "• напоминают клиенту\n\n"
-        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
+        "💎 <b>Привет, солнце!</b> ☀️\n\n"
+        "Я не просто Telegram-бот. Я — твой отдел продаж и презентации. 24/7. Без усталости 💼\n\n"
+        "Вот 4 примера, которые уже приносят заявки:\n"
+        "🛋 <b>@SofaMasterBot</b>\n"
+        "🚘 <b>@DetailingShowroomBot</b>\n"
+        "🎀 <b>@SmartCloser15Bot</b>\n"
+        "🎓 <b>@santafe2025_bot</b>\n\n"
+        "📌 Они: записывают, напоминают, ведут клиента, продают.\n\n"
+        "✨ Ты отдыхаешь — я работаю за тебя. Надёжно, красиво, умно."
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
 
@@ -75,29 +72,35 @@ async def start_form(callback: CallbackQuery, state: FSMContext):
 async def form_name(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text.strip())
     await state.set_state(Form.niche)
-    await msg.answer("А в какой ты сфере крутишься? Расскажи мне 💼")
+    await msg.answer("А в какой ты сфере крутишься? 🔎 (Например: мебель, клиника, курсы, салоны...) 💼")
 
 @router.message(Form.niche)
 async def form_niche(msg: Message, state: FSMContext):
     await state.update_data(niche=msg.text.strip())
     await state.set_state(Form.goal)
-    await msg.answer("И чего ты хочешь от своего бота? Чтобы продавал, очаровывал, записывал — я найду решение ✨")
+    await msg.answer("И чего ты хочешь от своего бота? 🤖\nПродаж? Записей? Уютной воронки? — я всё могу 💫")
 
 @router.message(Form.goal)
 async def form_goal(msg: Message, state: FSMContext):
     await state.update_data(goal=msg.text.strip())
     await state.set_state(Form.budget)
-    await msg.answer("А какой у нас бюджет? Только честно 😉 — я найду решение для любой кошелёк.")
+    await msg.answer("А какой у нас бюджет? 💰 Только честно 😉 — я найду решение для любого кошелька 🧠")
 
 @router.message(Form.budget)
 async def form_budget(msg: Message, state: FSMContext):
     await state.update_data(budget=msg.text.strip())
     await state.set_state(Form.urgency)
-    await msg.answer("Отлично, поняла! А насколько срочно тебе нужен бот? ⏳ (ASAP, 1–2 недели, месяц)")
+    await msg.answer("Отлично, поняла! А насколько срочно тебе нужен бот? ⏳\n(Напиши: ASAP, 1–2 недели, не спешу и т.п.)")
 
 @router.message(Form.urgency)
 async def form_urgency(msg: Message, state: FSMContext):
     await state.update_data(urgency=msg.text.strip())
+    await state.set_state(Form.contact)
+    await msg.answer("И последнее: куда мне скинуть детали, если что? 📞\nОставь телеграм @юзер, номер или почту 💬")
+
+@router.message(Form.contact)
+async def form_contact(msg: Message, state: FSMContext):
+    await state.update_data(contact=msg.text.strip())
     await state.set_state(Form.confirm)
     buttons = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🔥 STARTER — 30 000 ₽", callback_data="tariff_starter")],
@@ -105,75 +108,37 @@ async def form_urgency(msg: Message, state: FSMContext):
         [InlineKeyboardButton(text="👑 ULTIMATE — 70 000 ₽", callback_data="tariff_ultimate")],
         [InlineKeyboardButton(text="🛠 По договорённости", callback_data="tariff_custom")]
     ])
-    await msg.answer("Теперь выбери, что тебе по душе 💎", reply_markup=buttons)
+    await msg.answer("Теперь выбери, что тебе по душе 💎\n(Или выбери по договорённости — обсудим подробнее ✍️)", reply_markup=buttons)
 
 @router.callback_query(F.data.startswith("tariff_"))
 async def confirm_tariff(callback: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     tariff = callback.data.replace("tariff_", "").capitalize()
-    today = datetime.now(TZ).strftime("%Y-%m-%d")
+    now = datetime.now(TZ)
+    today = now.strftime("%Y-%m-%d")
+    time = now.strftime("%H:%M")
     schedule = sheet_schedule.get_all_records()
     count_today = sum(1 for row in schedule if row.get("Дата") == today)
 
     if count_today >= 3:
-        next_day = (datetime.now(TZ) + timedelta(days=1)).strftime("%Y-%m-%d")
-        await callback.message.answer(f"На сегодня уже 3 записи 💼 Давай запишу тебя на завтра — {next_day} ✨")
-        target_day = next_day
+        next_day_dt = now + timedelta(days=1)
+        target_day = next_day_dt.strftime("%Y-%m-%d")
+        target_time = "15:00"
+        readable_date = next_day_dt.strftime("%d.%m в %H:%M")
+        await callback.message.answer(f"На сегодня уже 3 записи 💼 Давай запишу тебя на завтра — {readable_date} ✨")
     else:
         target_day = today
+        target_time = time
+        await callback.message.answer(f"Записала тебя на сегодня в {target_time} ✨")
 
-    now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
-    row = [now, callback.from_user.full_name, str(callback.from_user.id), data.get("name"), data.get("niche"), data.get("goal"), data.get("budget"), data.get("urgency"), tariff, target_day]
+    row_time = f"{target_day} {target_time}"
+    row = [now.strftime("%Y-%m-%d %H:%M"), callback.from_user.full_name, str(callback.from_user.id), data.get("name"), data.get("niche"), data.get("goal"), data.get("budget"), data.get("urgency"), data.get("contact"), tariff, row_time]
     sheet_app.append_row(row)
-    sheet_schedule.append_row([target_day, data.get("name"), tariff, data.get("urgency"), str(callback.from_user.id)])
-    sheet_chat.append_row([now, data.get("name"), str(callback.from_user.id), "Тариф: " + tariff, "Заявка записана"])
+    sheet_schedule.append_row([target_day, data.get("name"), tariff, data.get("urgency"), data.get("contact"), str(callback.from_user.id), target_time])
+    sheet_chat.append_row([now.strftime("%Y-%m-%d %H:%M"), data.get("name"), str(callback.from_user.id), "Тариф: " + tariff, "Заявка записана"])
 
     await callback.message.answer("Заявка принята 🌟 Если хочешь оплатить сейчас — нажми 💳 Оплата или просто напиши, обсудим твой вариант 💬")
     await state.clear()
-
-@router.callback_query(F.data == "services")
-async def services(callback: CallbackQuery):
-    await callback.message.answer(
-        "<b>💸 Тарифы:</b>\n\n"
-        "🔥 <b>STARTER — 30 000 ₽</b>\n• Приём заявок\n• AI-ответы\n• Таблица заявок\n\n"
-        "🚀 <b>BUSINESS — 50 000 ₽</b>\n• Всё из Starter\n• Умное расписание + напоминания\n• Адаптация под нишу\n\n"
-        "👑 <b>ULTIMATE — 70 000 ₽</b>\n• Всё из Business\n• Подключение оплаты, CRM, кастомного AI\n• Поддержка, автоматизация, доработка под бизнес\n\n"
-        "🛠 <b>По договорённости</b> — под любой бюджет: и попроще, и мощный проект под ключ.",
-        parse_mode="HTML"
-    )
-
-@router.callback_query(F.data == "use_cases")
-async def use_cases(callback: CallbackQuery):
-    await callback.message.answer(
-        "📍 Где мои клоны уже применяются:\n\n"
-        "• студии мебели и диванов 🛋\n"
-        "• СТО и авто-детейлинг 🚗\n"
-        "• стоматологии и клиники 🦷\n"
-        "• репетиторы и коучи 📚\n"
-        "• салоны красоты и бровисты 💅\n"
-        "• психологи, астрологи 🔮\n"
-        "• детские сады и школы 👶\n"
-        "• фотографы и видеографы 📸\n"
-        "• клининг и ремонт 🧼🔧\n"
-        "• онлайн-курсы и марафоны 🎓\n"
-        "• турагентства и эвенты ✈️\n"
-        "• и ещё 50+ направлений 🎯"
-    )
-
-@router.callback_query(F.data == "payment")
-async def payment(callback: CallbackQuery):
-    await callback.message.answer(
-        "💳 <b>Оплата:</b>\n"
-        "Перевод на Сбербанк: 89990804597\n"
-        "Имя получателя: Василий Осипов Романович\n\n"
-        "После оплаты просто напиши — я всё зафиксирую 🧾\n\n"
-        "🏆 Бонусы:\n"
-        "• –3 000 ₽ за каждого приведённого клиента (до 10)\n"
-        "• –30 000 ₽ за 10 оплаченных рекомендаций\n"
-        "• –3 000 ₽ за наш тег внутри бота ✨\n\n"
-        "Ты — один из немногих, кто застал акцию: сейчас можно забрать бота за 30 000 ₽. После — цена вернётся к обычной. Хочешь успеть — напиши прямо сейчас."
-        , parse_mode="HTML")
-
 async def main():
     await dp.start_polling(bot)
 
