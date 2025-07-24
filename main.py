@@ -49,50 +49,7 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
 
-def save_memory(user_id: int, field: str, value: str):
-    headers = sheet_memory.row_values(1)
-    if field not in headers:
-        headers.append(field)
-        sheet_memory.update("A1", [headers])
-    field_index = headers.index(field) + 1
-    records = sheet_memory.get_all_records()
-    for idx, row in enumerate(records, start=2):
-        if str(row.get("id")) == str(user_id):
-            sheet_memory.update_cell(idx, field_index, value)
-            return
-    new_row = {h: "" for h in headers}
-    new_row["id"] = user_id
-    new_row[field] = value
-    values = [new_row.get(h, "") for h in headers]
-    sheet_memory.append_row(values)
-
-def extract_fields_from_text(text: str) -> dict:
-    result = {}
-    patterns = {
-        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
-        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
-        "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
-        "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
-        "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
-        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+"
-    }
-    for key, pattern in patterns.items():
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            result[key] = match.group(0).strip()
-    return result
-
-def get_today_count():
-    today = datetime.now(TZ).strftime("%Y-%m-%d")
-    rec = sheet_app.get_all_records()
-    return sum(1 for r in rec if r.get("timestamp", "").startswith(today))
-
-def schedule_followup(user_id: int, contact: str):
-    now = datetime.now(TZ)
-    for days in [1, 3]:
-        dt = (now + timedelta(days=days)).strftime("%Y-%m-%d")
-        sheet_schedule.append_row([dt, user_id, contact, f"followup_{days}"])
-
+# CALLBACK HANDLERS
 @router.callback_query(F.data == "services")
 async def services_handler(callback: CallbackQuery):
     await callback.message.answer(
@@ -132,6 +89,24 @@ async def feedback_handler(callback: CallbackQuery):
         await callback.message.answer("⚠️ Отзывы пока не загрузились.")
     await callback.answer()
 
+# FOLLOWUP
+async def followup_checker():
+    while True:
+        now = datetime.now(TZ).strftime("%Y-%m-%d")
+        recs = sheet_schedule.get_all_records()
+        for r in recs:
+            if r.get("date") == now:
+                user_id = r.get("user_id")
+                contact = r.get("contact")
+                reason = r.get("reason")
+                try:
+                    text = "✨ Приветик! Просто хотела напомнить, что я всё ещё с тобой и готова помочь — не теряйся 💌" if reason == "followup_1" else "⏰ Элиан напоминает: ты мне нужен 💕 Если ещё актуально — я на связи ✨"
+                    await bot.send_message(user_id, text)
+                except Exception as e:
+                    print("followup error:", e)
+        await asyncio.sleep(3600 * 6)
+
+# AI CHAT (последним!)
 @router.message()
 async def free_chat(msg: Message):
     memory = sheet_memory.get_all_records()
@@ -166,22 +141,7 @@ async def free_chat(msg: Message):
         await msg.answer("⚠️ Ой, я заглючила на секунду — уже всё чиню 🙈")
         print("chat error:", e)
 
-async def followup_checker():
-    while True:
-        now = datetime.now(TZ).strftime("%Y-%m-%d")
-        recs = sheet_schedule.get_all_records()
-        for r in recs:
-            if r.get("date") == now:
-                user_id = r.get("user_id")
-                contact = r.get("contact")
-                reason = r.get("reason")
-                try:
-                    text = "✨ Приветик! Просто хотела напомнить, что я всё ещё с тобой и готова помочь — не теряйся 💌" if reason == "followup_1" else "⏰ Элиан напоминает: ты мне нужен 💕 Если ещё актуально — я на связи ✨"
-                    await bot.send_message(user_id, text)
-                except Exception as e:
-                    print("followup error:", e)
-        await asyncio.sleep(3600 * 6)
-
+# MAIN
 async def main():
     asyncio.create_task(followup_checker())
     await dp.start_polling(bot)
