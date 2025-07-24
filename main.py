@@ -10,6 +10,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import gspread, openai, pytz
+from os import listdir
+from os.path import isfile, join
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -91,47 +93,97 @@ def schedule_followup(user_id: int, contact: str):
         dt = (now + timedelta(days=days)).strftime("%Y-%m-%d")
         sheet_schedule.append_row([dt, user_id, contact, f"followup_{days}"])
 
-@router.message(Command("start"))
-async def start_handler(msg: Message):
-    photo = FSInputFile("images/photo2.jpg")
-    caption = (
-        "🔹 Привет, солнце 🌞\n\n"
-        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
-        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
-        "Вот 4 живых примера, которые уже приносят заявки:\n\n"
-        "🛋 @SofaMasterBot — студия по продаже диванов\n"
-        "🚘 @DetailingShowroomBot — авто-детейлинг-студия\n"
-        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n"
-        "🎓 @santafe2025_bot — франшиза детского сада\n\n"
-        "📌 Все боты работают сами:\n"
-        "• ведут расписание и память\n"
-        "• отвечают на вопросы\n"
-        "• продают услуги\n"
-        "• напоминают клиенту\n\n"
-        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
-    )
-    await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
-
-@router.callback_query(F.data == "use_cases")
-async def use_cases_handler(callback: CallbackQuery):
+@router.callback_query(F.data == "services")
+async def services_handler(callback: CallbackQuery):
     await callback.message.answer(
-        "📍 Где мои клоны уже работают:\n\n"
-        "• студии мебели и диванов 🛋\n"
-        "• авто-детейлинг и СТО 🚘\n"
-        "• частные клиники и стоматологии 🦷\n"
-        "• салоны красоты и студии бровей 💅\n"
-        "• детские сады и репетиторы 👶\n"
-        "• коучи и психологи 📚\n"
-        "• фотографы, монтажёры, сммщики 📸\n"
-        "• клининг, ремонт, строительство 🔧\n"
-        "• онлайн-курсы, марафоны, мероприятия 🎓\n"
-        "• и ещё 50+ ниш — вплоть до пекарен 🍰"
+        "💰 <b>Тарифы на готовых ассистентов</b> 🧠🤖\n\n"
+        "🛋 <b>@SofaMasterBot</b> — продажи диванов\n"
+        "🚘 <b>@DetailingShowroomBot</b> — авто-детейлинг\n"
+        "🎀 <b>@SmartCloser15Bot</b> — презентационный бот\n\n"
+        "📌 Возможности:\n"
+        "• Общается вместо тебя 24/7 🕒\n"
+        "• Ведёт расписание, исключает пересечения 📆\n"
+        "• Принимает заявки и напоминает клиентам ✍️🔔\n"
+        "• Отвечает на вопросы как человек 💬\n\n"
+        "<b>Тарифы:</b>\n"
+        "⭐ <b>STARTER — 30 000 ₽</b>\n• Приём заявок, AI-ответы, Таблица\n\n"
+        "🚀 <b>BUSINESS — 45 000 ₽</b>\n• + расписание, напоминания, адаптация\n\n"
+        "👑 <b>ULTIMATE — 75 000 ₽</b>\n• + админка, CRM, доработки\n\n"
+        "🔥 Скидка первым клиентам до 75 000 ₽!\n"
+        "📩 Просто нажми «Оставить заявку» ниже 👇"
     )
     await callback.answer()
 
-# Остальные хендлеры и логика идут далее — добавим по необходимости.
+@router.callback_query(F.data == "feedback")
+async def feedback_handler(callback: CallbackQuery):
+    try:
+        files = sorted([
+            f for f in listdir("images/reviews")
+            if isfile(join("images/reviews", f)) and f.lower().endswith((".jpg", ".jpeg", ".png"))
+        ])
+        album = [InputMediaPhoto(media=FSInputFile(f"images/reviews/{name}")) for name in files]
+        if album:
+            await callback.message.answer("🧾 Вот реальные отзывы клиентов ❤️")
+            await callback.message.answer_media_group(media=album)
+        else:
+            await callback.message.answer("Папка с отзывами пуста. Добавь картинки в images/reviews/ 🗂")
+    except Exception as e:
+        print("Ошибка отзывов:", e)
+        await callback.message.answer("⚠️ Отзывы пока не загрузились.")
+    await callback.answer()
+
+@router.message()
+async def free_chat(msg: Message):
+    memory = sheet_memory.get_all_records()
+    context = next((row for row in memory if str(row.get("id")) == str(msg.from_user.id)), {})
+    name = context.get("name", "")
+    info = f"Имя: {name}, Ниша: {context.get('niche')}, Цель: {context.get('goal')}, Трафик: {context.get('traffic')}, Бюджет: {context.get('budget')}"
+
+    prompt = [
+        {"role": "system", "content": (
+            "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная, игривая и заботливая девушка, "
+            "которая ведёт клиента легко, тепло и с юмором. Ты не говоришь как бот, ты флиртуешь в меру и создаёшь настроение ✨. "
+            f"У тебя уже есть информация: {info}"
+        )},
+        {"role": "user", "content": msg.text}
+    ]
+
+    try:
+        openai_response = openai.chat.completions.create(
+            model="gpt-4",
+            messages=prompt,
+            temperature=0.88
+        )
+        reply = openai_response.choices[0].message.content
+        sheet_chat.append_row([
+            datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
+            name, str(msg.from_user.id), msg.text
+        ])
+        for k, v in extract_fields_from_text(msg.text).items():
+            save_memory(msg.from_user.id, k, v)
+        await msg.answer(reply)
+    except Exception as e:
+        await msg.answer("⚠️ Ой, я заглючила на секунду — уже всё чиню 🙈")
+        print("chat error:", e)
+
+async def followup_checker():
+    while True:
+        now = datetime.now(TZ).strftime("%Y-%m-%d")
+        recs = sheet_schedule.get_all_records()
+        for r in recs:
+            if r.get("date") == now:
+                user_id = r.get("user_id")
+                contact = r.get("contact")
+                reason = r.get("reason")
+                try:
+                    text = "✨ Приветик! Просто хотела напомнить, что я всё ещё с тобой и готова помочь — не теряйся 💌" if reason == "followup_1" else "⏰ Элиан напоминает: ты мне нужен 💕 Если ещё актуально — я на связи ✨"
+                    await bot.send_message(user_id, text)
+                except Exception as e:
+                    print("followup error:", e)
+        await asyncio.sleep(3600 * 6)
 
 async def main():
+    asyncio.create_task(followup_checker())
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
