@@ -49,7 +49,24 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
 
 @router.message(F.text == "/start")
 async def start_command(msg: Message):
-    await msg.answer("👋 Привет, солнце! Я Элиан — твоя AI-ассистентка. Готова создать для тебя идеального бота. Нажми кнопку ниже и расскажи мне немного о себе ✨", reply_markup=main_keyboard)
+    photo = FSInputFile("images/photo2.jpg")
+    caption = (
+        "💎 Привет, солнце 🌞\n\n"
+        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
+        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
+        "Вот 4 живых примера, которые уже приносят заявки:\n\n"
+        "🛋 @SofaMasterBot\n"
+        "🚘 @DetailingShowroomBot\n"
+        "🎀 @SmartCloser15Bot\n"
+        "🎓 @santafe2025_bot\n\n"
+        "📌 Все боты работают сами:\n"
+        "• ведут расписание и память\n"
+        "• отвечают на вопросы\n"
+        "• продают услуги\n"
+        "• напоминают клиенту\n\n"
+        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
+    )
+    await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
 
 @router.callback_query(F.data == "start_form")
 async def start_form(callback: CallbackQuery, state: FSMContext):
