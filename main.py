@@ -47,7 +47,6 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
-
 def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
     if field not in headers:
@@ -64,6 +63,22 @@ def save_memory(user_id: int, field: str, value: str):
     new_row[field] = value
     values = [new_row.get(h, "") for h in headers]
     sheet_memory.append_row(values)
+
+def extract_fields_from_text(text: str) -> dict:
+    result = {}
+    patterns = {
+        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
+        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
+        "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
+        "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
+        "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
+        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
+    }
+    for key, pattern in patterns.items():
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            result[key] = match.group(0).strip()
+    return result
 
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
@@ -103,11 +118,12 @@ async def feedback_handler(callback: CallbackQuery):
     from os.path import isfile, join
     files = sorted([f for f in listdir("images/reviews") if isfile(join("images/reviews", f))])
     album = [InputMediaPhoto(FSInputFile(f"images/reviews/{name}")) for name in files]
-    await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
-    await callback.message.answer_media_group(album)
+    if album:
+        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
+        await callback.message.answer_media_group(album)
+    else:
+        await callback.message.answer("Папка с отзывами пуста. Добавь картинки в images/reviews/")
     await callback.answer()
-
-# FSM-заявка и остальная логика — продолжение в следующем блоке
 @router.callback_query(F.data == "start_form")
 async def start_form_handler(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
