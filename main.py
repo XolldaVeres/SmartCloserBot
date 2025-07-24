@@ -3,7 +3,11 @@ from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputMediaPhoto
+from aiogram.types import (
+    Message, FSInputFile, CallbackQuery,
+    InlineKeyboardMarkup, InlineKeyboardButton,
+    InputMediaPhoto
+)
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -47,6 +51,7 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
+
 def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
     if field not in headers:
@@ -64,21 +69,20 @@ def save_memory(user_id: int, field: str, value: str):
     values = [new_row.get(h, "") for h in headers]
     sheet_memory.append_row(values)
 
-def extract_fields_from_text(text: str) -> dict:
-    result = {}
-    patterns = {
-        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
-        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
-        "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
-        "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
-        "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
-        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
-    }
-    for key, pattern in patterns.items():
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            result[key] = match.group(0).strip()
-    return result
+@router.callback_query(F.data == "feedback")
+async def feedback_handler(callback: CallbackQuery):
+    folder_path = "images/reviews"
+    files = [f for f in os.listdir(folder_path) if f.lower().endswith((".jpg", ".jpeg", ".png"))]
+    album = [
+        InputMediaPhoto(media=FSInputFile(os.path.join(folder_path, file)))
+        for file in files
+    ]
+    if album:
+        await callback.message.answer("📋 Вот реальные отзывы клиентов:")
+        await callback.message.answer_media_group(media=album)
+    else:
+        await callback.message.answer("Пока отзывов нет — скоро будут!")
+    await callback.answer()
 
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
@@ -92,145 +96,100 @@ async def start_handler(msg: Message, state: FSMContext):
         "📌 Нажми кнопку ниже и расскажи о себе ✍️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
+@router.callback_query(F.data == "services")
+async def services_handler(callback: CallbackQuery):
+    text = (
+        "💰 <b>Услуги и цены:</b>\n\n"
+        "— Умный Telegram-бот под ваш бизнес\n"
+        "— Запись заявок, память, диалог как у человека\n"
+        "— Ведение расписания, напоминания клиентам\n"
+        "— Продающая структура и презентация\n\n"
+        "🎁 <b>Первые 3 клиента — от 70 000₽</b> (вместо 150к+)\n"
+        "🫂 Приводите клиента — получаете бонус до 30 000₽"
+    )
+    await callback.message.answer(text)
+    await callback.answer()
 
 @router.callback_query(F.data == "use_cases")
-async def use_cases_handler(callback: CallbackQuery):
-    await callback.message.answer(
-        "📍 Где мои клоны уже применяются:\n\n"
-        "• студии мебели и диванов 🛋\n"
-        "• СТО и авто-детейлинг 🚗\n"
-        "• стоматологии и клиники 🦷\n"
-        "• репетиторы и коучи 📚\n"
-        "• салоны красоты и бровисты 💅\n"
-        "• психологи, астрологи 🔮\n"
-        "• детские сады и школы 👶\n"
-        "• фотографы и видеографы 📸\n"
-        "• клининг и ремонт 🧼🔧\n"
-        "• онлайн-курсы и марафоны 🎓\n"
-        "• турагентства и эвенты ✈️\n"
-        "• и ещё 50+ направлений 🎯"
+async def usecases_handler(callback: CallbackQuery):
+    text = (
+        "📍 <b>Где применяется:</b>\n"
+        "— Продажа диванов и мебели\n"
+        "— Автодетейлинг, шиномонтаж, ремонт\n"
+        "— Курсы, наставничество, онлайн-школы\n"
+        "— Запись на массаж, тату, ногти\n"
+        "— Ведение заявок в B2B и консультации\n"
+        "— И любые бизнесы с клиентами в Telegram"
     )
+    await callback.message.answer(text)
     await callback.answer()
+
 @router.callback_query(F.data == "start_form")
 async def start_form_handler(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
-    await callback.message.answer("😉 Ну что, начнём! Как тебя зовут, герой? (например, Алексей)")
+    await callback.message.answer("Как тебя зовут? (например: Артём)")
     await callback.answer()
 
 @router.message(Form.name)
-async def process_name(msg: Message, state: FSMContext):
+async def form_name_handler(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text)
-    save_memory(msg.from_user.id, "name", msg.text)
     await state.set_state(Form.niche)
-    await msg.answer("🛠 А чем ты занимаешься? (например: делаю сайты, коучу людей, чиню брови)")
+    await msg.answer("Чем занимаешься или из какой сферы?")
 
 @router.message(Form.niche)
-async def process_niche(msg: Message, state: FSMContext):
+async def form_niche_handler(msg: Message, state: FSMContext):
     await state.update_data(niche=msg.text)
-    save_memory(msg.from_user.id, "niche", msg.text)
     await state.set_state(Form.goal)
-    await msg.answer("🎯 Что бы ты хотел доверить мне? (например: заявки, расписание, чат)")
+    await msg.answer("Что хочешь автоматизировать или получить от бота?")
 
 @router.message(Form.goal)
-async def process_goal(msg: Message, state: FSMContext):
+async def form_goal_handler(msg: Message, state: FSMContext):
     await state.update_data(goal=msg.text)
-    save_memory(msg.from_user.id, "goal", msg.text)
     await state.set_state(Form.traffic)
-    await msg.answer("📣 Где ты ловишь клиентов? (инстаграм, сарафан, сайт?)")
+    await msg.answer("Как сейчас получаешь заявки? (инстаграм, реклама и т.п.)")
 
 @router.message(Form.traffic)
-async def process_traffic(msg: Message, state: FSMContext):
+async def form_traffic_handler(msg: Message, state: FSMContext):
     await state.update_data(traffic=msg.text)
-    save_memory(msg.from_user.id, "traffic", msg.text)
     await state.set_state(Form.budget)
-    await msg.answer("💸 Какой бюджет примерно планируешь? (30к, до 50к, по любви?)")
+    await msg.answer("Примерный бюджет? (например: до 100к)")
 
 @router.message(Form.budget)
-async def process_budget(msg: Message, state: FSMContext):
+async def form_budget_handler(msg: Message, state: FSMContext):
     await state.update_data(budget=msg.text)
-    save_memory(msg.from_user.id, "budget", msg.text)
     await state.set_state(Form.contact)
-    await msg.answer("📞 Оставь контакт — @юзернейм, телефон или почта, куда писать 💌")
+    await msg.answer("Оставь контакт для связи: номер или @username")
 
 @router.message(Form.contact)
-async def process_contact(msg: Message, state: FSMContext):
-    await state.update_data(contact=msg.text)
-    save_memory(msg.from_user.id, "contact", msg.text)
+async def form_contact_handler(msg: Message, state: FSMContext):
     data = await state.get_data()
-    now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
-    sheet_app.append_row([
-        now, msg.from_user.full_name, msg.from_user.id,
-        data.get("name"), data.get("niche"), data.get("goal"),
-        data.get("traffic"), data.get("budget"), data.get("contact")
-    ])
-    await bot.send_message(
-        OWNER_ID,
-        f"📩 <b>Новая заявка</b>\n\n"
-        f"👤 Имя: {data.get('name')}\n"
-        f"🏷 Ниша: {data.get('niche')}\n"
-        f"🎯 Цель: {data.get('goal')}\n"
-        f"🚀 Трафик: {data.get('traffic')}\n"
-        f"💰 Бюджет: {data.get('budget')}\n"
-        f"📞 Контакт: {data.get('contact')}\n"
-        f"🕒 Время: {now}"
-    )
-    await msg.answer("✨ Готово! Заявка записана — скоро свяжусь. Ты супер 😎")
     await state.clear()
-@router.callback_query(F.data == "services")
-async def services_handler(callback: CallbackQuery):
-    await callback.message.answer(
-        "💼 <b>Готовые Telegram-боты под ключ</b>\n\n"
-        "🔥 <b>STARTER — 30 000 ₽</b>\n"
-        "• Заявки 24/7\n• AI-ответы\n• Таблица заявок\n\n"
-        "🚀 <b>BUSINESS — 45 000 ₽</b>\n"
-        "• Всё из STARTER\n• Расписание, напоминания\n• Под нишу и стиль\n\n"
-        "👑 <b>ULTIMATE — 75 000 ₽</b>\n"
-        "• Всё из BUSINESS\n• Онлайн-оплата, CRM\n• Админка и поддержка\n\n"
-        "💎 150 000 ₽ → <b>от 30 000 ₽</b> — пока доступно\n\n"
-        "🎁 Бонусы: –5к за друга, –3к за тег\n📩 Пиши 👉 @CVmorion"
-    )
-    await callback.answer()
 
-@router.callback_query(F.data == "feedback")
-async def feedback_handler(callback: CallbackQuery):
-    files = sorted(os.listdir("images/reviews"))
-    media = [InputMediaPhoto(FSInputFile(f"images/reviews/{name}")) for name in files if name.endswith((".jpg", ".png"))]
-    if media:
-        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
-        await callback.message.answer_media_group(media)
-    else:
-        await callback.message.answer("❌ Отзывы временно недоступны.")
-    await callback.answer()
-
-@router.message()
-async def free_chat(msg: Message):
-    memory = sheet_memory.get_all_records()
-    context = next((row for row in memory if str(row.get("id")) == str(msg.from_user.id)), {})
-    name = context.get("name", "")
-    info = f"Имя: {name}, Ниша: {context.get('niche')}, Цель: {context.get('goal')}, Трафик: {context.get('traffic')}, Бюджет: {context.get('budget')}"
-    prompt = [
-        {"role": "system", "content": (
-            "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная, игривая и заботливая девушка, "
-            "которая ведёт клиента легко, тепло и с юмором. Ты не говоришь как бот, ты флиртуешь в меру и создаёшь настроение ✨. "
-            f"У тебя уже есть информация: {info}"
-        )},
-        {"role": "user", "content": msg.text}
+    row = [
+        datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
+        msg.from_user.full_name,
+        msg.from_user.id,
+        data.get("name", ""),
+        data.get("niche", ""),
+        data.get("goal", ""),
+        data.get("traffic", ""),
+        data.get("budget", ""),
+        msg.text
     ]
-    try:
-        openai_response = openai.chat.completions.create(
-            model="gpt-4",
-            messages=prompt,
-            temperature=0.88
-        )
-        reply = openai_response.choices[0].message.content
-        sheet_chat.append_row([datetime.now(TZ).strftime("%Y-%m-%d %H:%M"), name, str(msg.from_user.id), msg.text])
-        for k, v in extract_fields_from_text(msg.text).items():
-            save_memory(msg.from_user.id, k, v)
-        await msg.answer(reply)
-    except Exception as e:
-        await msg.answer("⚠️ Ой, я заглючила на секунду — уже всё чиню 🙈")
-        print("chat error:", e)
+    sheet_app.append_row(row)
 
+    await msg.answer("✅ Заявка отправлена! Мы скоро свяжемся 🙌")
+    await bot.send_message(OWNER_ID, f"📬 Новая заявка:\n\n"
+                                     f"👤 {data.get('name')} | @{msg.from_user.username}\n"
+                                     f"🧩 {data.get('niche')}\n"
+                                     f"🎯 {data.get('goal')}\n"
+                                     f"📢 {data.get('traffic')}\n"
+                                     f"💸 {data.get('budget')}\n"
+                                     f"📞 {msg.text}")
+
+# 🧠 AI-ответы и память (опционально добавить позже)
+
+# 🚀 Запуск
 async def main():
     await dp.start_polling(bot)
 
