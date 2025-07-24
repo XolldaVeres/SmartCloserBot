@@ -47,28 +47,32 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💳 Оплата", callback_data="payment")]
 ])
 
+@router.message(F.text == "/start")
+async def start_command(msg: Message):
+    await msg.answer("👋 Привет, солнце! Я Элиан — твоя AI-ассистентка. Готова создать для тебя идеального бота. Нажми кнопку ниже и расскажи мне немного о себе ✨", reply_markup=main_keyboard)
+
 @router.callback_query(F.data == "start_form")
 async def start_form(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
-    await callback.message.answer("Привет! Как тебя звать? (Без шуток, серьёзно 😊)")
+    await callback.message.answer("Начнём волшебство ✨ Как тебя зовут, красавчик? 😉")
 
 @router.message(Form.name)
 async def form_name(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text.strip())
     await state.set_state(Form.niche)
-    await msg.answer("Отлично! В какой ты нише (сфера, бизнес, проект)?")
+    await msg.answer("Записала! А в какой ты сфере крутишься? Расскажи мне 💼")
 
 @router.message(Form.niche)
 async def form_niche(msg: Message, state: FSMContext):
     await state.update_data(niche=msg.text.strip())
     await state.set_state(Form.goal)
-    await msg.answer("Чего бы хотелось от бота? Продаж? Автоматизации? Уюта? 😎")
+    await msg.answer("И чего ты хочешь от своего бота? Чтобы продавал, очаровывал, записывал клиентов? 💡")
 
 @router.message(Form.goal)
 async def form_goal(msg: Message, state: FSMContext):
     await state.update_data(goal=msg.text.strip())
     await state.set_state(Form.budget)
-    await msg.answer("Какой примерно бюджет готов выделить? Можно в рублях, не бойся 🙂")
+    await msg.answer("А какой у нас бюджет? Только честно 😊 — я найду решение под любой кошелёк.")
 
 @router.message(Form.budget)
 async def form_budget(msg: Message, state: FSMContext):
@@ -76,9 +80,9 @@ async def form_budget(msg: Message, state: FSMContext):
     if budget:
         await state.update_data(budget=budget[0])
         await state.set_state(Form.urgency)
-        await msg.answer("Насколько срочно нужен бот? (ASAP, 1–2 недели, месяц)")
+        await msg.answer("Отлично, поняла! А насколько срочно тебе нужен бот? 🕒 (ASAP, 1–2 недели, месяц)")
     else:
-        await msg.answer("Не могу распознать сумму 😔 Напиши число, например: 30000")
+        await msg.answer("Ой, не могу уловить сумму 😅 Напиши просто число, например: 30000")
 
 @router.message(Form.urgency)
 async def form_urgency(msg: Message, state: FSMContext):
@@ -89,7 +93,7 @@ async def form_urgency(msg: Message, state: FSMContext):
         [InlineKeyboardButton(text="🚀 BUSINESS — 50 000 ₽", callback_data="tariff_50")],
         [InlineKeyboardButton(text="👑 ULTIMATE — 70 000 ₽", callback_data="tariff_70")]
     ])
-    await msg.answer("Выбери тариф, который тебе ближе:", reply_markup=buttons)
+    await msg.answer("Теперь выбери, что тебе по душе 💎", reply_markup=buttons)
 
 @router.callback_query(F.data.startswith("tariff_"))
 async def select_tariff(callback: CallbackQuery, state: FSMContext):
@@ -97,10 +101,9 @@ async def select_tariff(callback: CallbackQuery, state: FSMContext):
     await state.update_data(tariff=tariff)
     await state.set_state(Form.confirm_payment)
     await callback.message.answer(
-        "Перевод на Сбербанк:\n📱 89990804597\nИмя получателя: Василий Осипов Романович\n\nПосле оплаты нажми кнопку \"💳 Оплачено\" и напиши \"перевёл\" — я зафиксирую 🧾",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            [InlineKeyboardButton(text="💳 Оплачено", callback_data="paid")]
-        ]])
+        "Вау! Тогда вот как можно оплатить 🧾\n\n"
+        "Перевод на Сбербанк:\n📱 89990804597\nИмя получателя: Василий Осипов Романович\n\nПосле оплаты нажми кнопку \"💳 Оплачено\" и напиши \"перевёл\" — я всё зафиксирую 💋",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💳 Оплачено", callback_data="paid")]])
     )
 
 @router.callback_query(F.data == "paid")
@@ -110,7 +113,7 @@ async def confirm_paid(callback: CallbackQuery, state: FSMContext):
     row = [now, callback.from_user.full_name, str(callback.from_user.id), data.get("name"), data.get("niche"), data.get("goal"), data.get("budget"), data.get("urgency"), data.get("tariff"), "Оплачено"]
     sheet_app.append_row(row)
     sheet_chat.append_row([now, data.get("name"), str(callback.from_user.id), "Тариф: " + data.get("tariff"), "Оплата подтверждена"])
-    await callback.message.answer("Спасибо! Оплата зафиксирована. Мы на связи 💬")
+    await callback.message.answer("Супер! Я записала оплату 💖 Скоро свяжемся — и начнём творить твой идеальный бот ✨")
     await state.clear()
 
 @router.callback_query(F.data == "services")
