@@ -1,4 +1,4 @@
-import os, json, asyncio, re
+import os, json, asyncio, re, string
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
@@ -67,6 +67,16 @@ def save_memory(user_id: int, field: str, value: str):
     values = [new_row.get(h, "") for h in headers]
     sheet_memory.append_row(values)
 
+def update_last_seen(user_id: int):
+    now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
+    save_memory(user_id, "last_seen", now)
+
+def is_valid_name(text):
+    return text and text.strip().istitle() and 3 <= len(text.strip()) <= 20 and all(c not in string.punctuation for c in text)
+
+def is_valid_budget(text):
+    digits = re.findall(r"\d{2,6}", text.replace(" ", ""))
+    return digits[0] if digits else None
 
 def extract_fields_from_text(text: str) -> dict:
     result = {}
@@ -84,16 +94,17 @@ def extract_fields_from_text(text: str) -> dict:
 
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
+    await check_followup(msg.from_user.id)
     photo = FSInputFile("images/photo2.jpg")
     caption = (
         "💎 Привет, солнце 🌞\n\n"
         "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
         "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
         "Вот 4 живых примера, которые уже приносят заявки:\n\n"
-        "🛋 @SofaMasterBot — студия по продаже диванов\n"
-        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
-        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n"
-        "🎓 @santafe2025_bot — франшиза детского сада\n\n"
+        "🛋 @SofaMasterBot\n"
+        "🚘 @DetailingShowroomBot\n"
+        "🎀 @SmartCloser15Bot\n"
+        "🎓 @santafe2025_bot\n\n"
         "📌 Все боты работают сами:\n"
         "• ведут расписание и память\n"
         "• отвечают на вопросы\n"
@@ -124,20 +135,6 @@ async def use_cases_handler(callback: CallbackQuery):
 
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(callback: CallbackQuery):
-    files = sorted([f for f in listdir("images/reviews") if isfile(join("images/reviews", f))])
-    album = [InputMediaPhoto(media=FSInputFile(f"images/reviews/{name}")) for name in files]
-    if album:
-        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
-        await callback.message.answer_media_group(media=album)
-    else:
-        await callback.message.answer("Папка с отзывами пуста. Добавь картинки в images/reviews/")
-    await callback.answer()
-
-# Продолжение на следующем фрагменте…
-from aiogram.types import InputMediaPhoto, FSInputFile
-
-@router.callback_query(F.data == "feedback")
-async def feedback_handler(callback: CallbackQuery):
     try:
         files = sorted([
             f for f in listdir("images/reviews")
@@ -150,43 +147,9 @@ async def feedback_handler(callback: CallbackQuery):
         else:
             await callback.message.answer("Папка с отзывами пуста. Добавь картинки в images/reviews/")
     except Exception as e:
-        await callback.message.answer("⚠️ Не удалось загрузить отзывы. Проверь папку или формат файлов.")
+        await callback.message.answer("⚠️ Не удалось загрузить отзывы.")
         print("Ошибка с отзывами:", e)
     await callback.answer()
-
-# Обновлённая валидация имени и бюджета
-import string
-
-def is_valid_name(text):
-    return text and text.strip().istitle() and 3 <= len(text.strip()) <= 20 and all(c not in string.punctuation for c in text)
-
-def is_valid_budget(text):
-    digits = re.findall(r"\d{2,6}", text.replace(" ", ""))
-    return digits[0] if digits else None
-
-# Пример использования в FSM (проверка имени)
-@router.message(Form.name)
-async def process_name(msg: Message, state: FSMContext):
-    if not is_valid_name(msg.text):
-        await msg.answer("👀 Напиши, пожалуйста, как тебя зовут (например: Алексей)")
-        return
-    await state.update_data(name=msg.text)
-    save_memory(msg.from_user.id, "name", msg.text)
-    await state.set_state(Form.niche)
-    await msg.answer("🛠 А чем ты занимаешься? (например: делаю сайты, коучу людей, чиню брови)")
-
-# Подобная проверка может быть внедрена в блоке бюджета и автораспознавания
-# Также добавим место для записи времени последнего взаимодействия:
-
-def update_last_seen(user_id: int):
-    now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
-    save_memory(user_id, "last_seen", now)
-
-# Вызывается в каждом сообщении:
-@router.message()
-async def free_chat(msg: Message):
-    update_last_seen(msg.from_user.id)
-    # остальная логика ответа GPT как была
 
 @router.message()
 async def free_chat(msg: Message):
@@ -199,13 +162,6 @@ async def free_chat(msg: Message):
     budget = context.get("budget", "")
     last_seen = context.get("last_seen", "")
 
-    if name:
-        greet = f"Привет, {name}! 😊"
-    else:
-        greet = "Привет! 😊"
-
-    info = f"Имя: {name}, Ниша: {niche}, Цель: {goal}, Бюджет: {budget}, Последнее сообщение: {last_seen}"
-    
     extracted = extract_fields_from_text(msg.text)
     for k, v in extracted.items():
         if k == "name" and not is_valid_name(v):
@@ -221,20 +177,22 @@ async def free_chat(msg: Message):
         if budget:
             b = int(budget)
             if b < 40000:
-                offer = "🔥 Тебе подойдёт тариф STARTER — 30 000 ₽. Он включает заявки и AI-ответы."
+                offer = "🔥 Тебе подойдёт тариф STARTER — 30 000 ₽."
             elif b < 70000:
-                offer = "🚀 Тебе подойдёт тариф BUSINESS — 45 000 ₽. Там и расписание, и напоминания, и адаптация."
+                offer = "🚀 BUSINESS — 45 000 ₽: всё, что нужно для роста."
             else:
-                offer = "👑 С твоим бюджетом рекомендую ULTIMATE — 75 000 ₽+. Всё под ключ, с админкой и интеграциями."
+                offer = "👑 ULTIMATE — от 75 000 ₽. Всё под ключ с админкой."
         else:
             offer = "💬 Напиши примерный бюджет — подскажу подходящий тариф."
+        greet = f"Привет, {name}! 😊" if name else "Привет! 😊"
         await msg.answer(f"{greet}\n{offer}")
         return
 
+    info = f"Имя: {name}, Ниша: {niche}, Цель: {goal}, Бюджет: {budget}, Последнее: {last_seen}"
     prompt = [
         {"role": "system", "content": (
-            "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная, игривая и заботливая девушка, "
-            "которая ведёт клиента легко, тепло и с юмором. Ты не говоришь как бот. Ты строишь доверие, отвечаешь на любые вопросы и ведёшь к заявке.\n"
+            "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная, игривая и заботливая девушка. "
+            "Отвечай тепло, с юмором и веди к заявке. Ты не бот, ты будто человек.\n"
             f"Контекст: {info}"
         )},
         {"role": "user", "content": msg.text}
@@ -243,16 +201,15 @@ async def free_chat(msg: Message):
         openai_response = openai.chat.completions.create(
             model="gpt-4",
             messages=prompt,
-            temperature=0.85
+            temperature=0.9
         )
         reply = openai_response.choices[0].message.content
         await msg.answer(reply)
         sheet_chat.append_row([datetime.now(TZ).strftime("%Y-%m-%d %H:%M"), name or msg.from_user.full_name, str(msg.from_user.id), msg.text, reply])
     except Exception as e:
-        await msg.answer("⚠️ Ой, что-то пошло не так, уже чищу проводочки 🙈")
+        await msg.answer("⚠️ Что-то пошло не так…")
         print("chat error:", e)
 
-# Автофоллоуап — при входе, если нет заявки
 async def check_followup(user_id: int):
     memory = sheet_memory.get_all_records()
     user = next((r for r in memory if str(r.get("id")) == str(user_id)), {})
@@ -266,7 +223,6 @@ async def check_followup(user_id: int):
         except:
             pass
 
-# Запускаем бот
 async def main():
     await dp.start_polling(bot)
 
