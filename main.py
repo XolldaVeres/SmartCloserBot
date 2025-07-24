@@ -54,7 +54,7 @@ def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
     if field not in headers:
         headers.append(field)
-        sheet_memory.update("A1", [headers])
+       sheet_memory.update(values=[headers], range_name="A1")  # ✅ правильный порядок
     field_index = headers.index(field) + 1
     records = sheet_memory.get_all_records()
     for idx, row in enumerate(records, start=2):
