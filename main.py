@@ -54,7 +54,7 @@ def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
     if field not in headers:
         headers.append(field)
-        sheet_memory.update(values=[headers], range_name="A1")  # ✅ ровно 8 пробелов!
+        sheet_memory.update(values=[headers], range_name="A1")
     field_index = headers.index(field) + 1
     records = sheet_memory.get_all_records()
     for idx, row in enumerate(records, start=2):
@@ -66,6 +66,7 @@ def save_memory(user_id: int, field: str, value: str):
     new_row[field] = value
     values = [new_row.get(h, "") for h in headers]
     sheet_memory.append_row(values)
+
 
 def extract_fields_from_text(text: str) -> dict:
     result = {}
