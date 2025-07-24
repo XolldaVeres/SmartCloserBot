@@ -47,7 +47,7 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="Оставить заявку ✍️", callback_data="start_form")],
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
-    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
+    [InlineKeyboardButton(text="🗾 Отзывы", callback_data="feedback")]
 ])
 
 def save_memory(user_id: int, field: str, value: str):
@@ -87,68 +87,93 @@ def extract_fields_from_text(text: str) -> dict:
 async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
     caption = (
-        "✨ Привет! Я — Элиан.\n"
-        "Умная, стильная, и очень работящая ассистентка 🤖\n\n"
-        "Я обрабатываю заявки, напоминаю клиентам, веду расписание, общаюсь как человек — и не прошу выходных.\n\n"
-        "Уже приношу заявки для:\n"
-        "🛋 @SofaMasterBot\n🚘 @DetailingShowroomBot\n🎀 @SmartCloser15Bot\n\n"
-        "📌 Нажми кнопку ниже и расскажи о себе ✍️"
+        "🔹 Привет, солнце 🌞\n\n"
+        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
+        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
+        "Вот 4 живых примера, которые уже приносят заявки:\n\n"
+        "🛋 @SofaMasterBot — студия по продаже диванов\n"
+        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
+        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n"
+        "🎓 @santafe2025_bot — франшиза детского сада\n\n"
+        "📌 Все боты работают сами:\n"
+        "• ведут расписание и память\n"
+        "• отвечают на вопросы\n"
+        "• продают услуги\n"
+        "• напоминают клиенту\n\n"
+        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
+
+# (оставшиеся обработчики — services, feedback, use_cases, форма заявки, free_chat, main и прочее — во второй части кода)
+main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="Оставить заявку ✍️", callback_data="start_form")],
+    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
+    [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
+    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
+])
 
 @router.callback_query(F.data == "use_cases")
 async def use_cases_handler(callback: CallbackQuery):
     await callback.message.answer(
-        "📍 Где мои клоны уже применяются:\n\n"
+        "📍 Где мои клоны уже работают:\n\n"
         "• студии мебели и диванов 🛋\n"
-        "• СТО и авто-детейлинг 🚗\n"
-        "• стоматологии и клиники 🦷\n"
-        "• репетиторы и коучи 📚\n"
-        "• салоны красоты и бровисты 💅\n"
-        "• психологи, астрологи 🔮\n"
-        "• детские сады и школы 👶\n"
-        "• фотографы и видеографы 📸\n"
-        "• клининг и ремонт 🧼🔧\n"
-        "• онлайн-курсы и марафоны 🎓\n"
-        "• турагентства и эвенты ✈️\n"
-        "• и ещё 50+ направлений 🎯"
+        "• авто-детейлинг и СТО 🚘\n"
+        "• частные клиники и стоматологии 🦷\n"
+        "• салоны красоты и студии бровей 💅\n"
+        "• детские сады и репетиторы 👶\n"
+        "• коучи и психологи 📚\n"
+        "• фотографы, монтажёры, сммщики 📸\n"
+        "• клининг, ремонт, строительство 🔧\n"
+        "• онлайн-курсы, марафоны, мероприятия 🎓\n"
+        "• и ещё 50+ ниш — вплоть до пекарен 🍰"
     )
     await callback.answer()
 
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(callback: CallbackQuery):
-    files = sorted([f for f in listdir("images/reviews") if isfile(join("images/reviews", f))])
-    album = [InputMediaPhoto(media=FSInputFile(f"images/reviews/{name}")) for name in files]
-    if album:
-        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
-        await callback.message.answer_media_group(media=album)
-    else:
-        await callback.message.answer("Папка с отзывами пуста. Добавь картинки в images/reviews/")
+    try:
+        files = sorted([
+            f for f in listdir("images/reviews")
+            if isfile(join("images/reviews", f)) and f.lower().endswith((".jpg", ".jpeg", ".png"))
+        ])
+        album = [InputMediaPhoto(media=FSInputFile(f"images/reviews/{name}")) for name in files]
+        if album:
+            await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
+            await callback.message.answer_media_group(media=album)
+        else:
+            await callback.message.answer("Папка с отзывами пуста. Добавь картинки в images/reviews/")
+    except Exception as e:
+        print("Ошибка отзывов:", e)
+        await callback.message.answer("⚠️ Отзывы пока не загрузились.")
     await callback.answer()
+
 @router.callback_query(F.data == "services")
 async def services_handler(callback: CallbackQuery):
     await callback.message.answer(
-        "👋 <b>Привет!</b>\n"
-        "Если тебе нужен Telegram-бот, который <b>реально работает</b> и <b>сам собирает клиентов</b> — вот 2 живых примера:\n\n"
-        "🛋 <b>@SofaMasterBot</b> — бот для продажи диванов\n"
-        "🚘 <b>@DetailingShowroomBot</b> — бот для авто-детейлинга\n"
-        "🎀 <b>@SmartCloser15Bot</b> — <i>бот-презентация с ассистенткой Элиан</i>\n\n"
-        "Они:\n"
-        "✅ принимают заявки 24/7\n"
-        "✅ сами подбирают время и не допускают пересечений\n"
-        "✅ напоминают клиенту о визите\n"
-        "✅ ведут расписание и чат\n"
-        "✅ записывают всё в таблицу\n"
-        "✅ отвечают на любые вопросы — прямо в чате (AI-ассистент внутри)\n\n"
-        "📌 <i>Решают всё без участия человека — экономят тебе часы и нервы</i>\n\n"
-        "💸 <b>Тарифы:</b>\n"
-        "🔥 <b>STARTER — 30 000 ₽</b>\n• Приём заявок\n• AI-ответы\n• Таблица заявок\n\n"
-        "🚀 <b>BUSINESS — 45 000 ₽</b>\n• Всё из Starter\n• Умное расписание + напоминания\n• Адаптация под нишу\n\n"
-        "👑 <b>ULTIMATE — 75 000 ₽</b>\n• Всё из Business\n• Админ-панель\n• Оплата, CRM, доработка\n\n"
-        "🔥 <b>АКЦИИ:</b>\n• Скидка до 75 000 ₽ первым 3 клиентам\n• –5 000 ₽ за каждого друга (до 10)\n• –3 000 ₽ с тегом в боте\n\n"
-        "💬 Остались вопросы? Напиши ассистентке Элиан — @SmartCloser15Bot"
+        "💰 <b>Тарифы на готовых ассистентов</b>\n\n"
+        "🛋 <b>@SofaMasterBot</b> — продажи диванов\n"
+        "🚘 <b>@DetailingShowroomBot</b> — авто-детейлинг\n"
+        "🎀 <b>@SmartCloser15Bot</b> — презентационный бот\n\n"
+        "📌 Возможности:\n"
+        "• Общается вместо тебя 24/7\n"
+        "• Ведёт расписание, исключает пересечения\n"
+        "• Принимает заявки и напоминает клиентам\n"
+        "• Отвечает на вопросы как человек\n\n"
+        "<b>Тарифы:</b>\n"
+        "⭐ <b>STARTER — 30 000 ₽</b>\n• Приём заявок, AI-ответы, Таблица\n\n"
+        "🚀 <b>BUSINESS — 45 000 ₽</b>\n• + расписание, напоминания, адаптация\n\n"
+        "👑 <b>ULTIMATE — 75 000 ₽</b>\n• + админка, CRM, доработки\n\n"
+        "🔥 Скидка первым клиентам до 75 000 ₽!\n"
+        "📩 Просто нажми «Оставить заявку» ниже 👇"
     )
     await callback.answer()
+class Form(StatesGroup):
+    name = State()
+    niche = State()
+    goal = State()
+    traffic = State()
+    budget = State()
+    contact = State()
 
 @router.callback_query(F.data == "start_form")
 async def start_form_handler(callback: CallbackQuery, state: FSMContext):
@@ -222,6 +247,7 @@ async def free_chat(msg: Message):
     context = next((row for row in memory if str(row.get("id")) == str(msg.from_user.id)), {})
     name = context.get("name", "")
     info = f"Имя: {name}, Ниша: {context.get('niche')}, Цель: {context.get('goal')}, Трафик: {context.get('traffic')}, Бюджет: {context.get('budget')}"
+    
     prompt = [
         {"role": "system", "content": (
             "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная, игривая и заботливая девушка, "
@@ -230,6 +256,7 @@ async def free_chat(msg: Message):
         )},
         {"role": "user", "content": msg.text}
     ]
+
     try:
         openai_response = openai.chat.completions.create(
             model="gpt-4",
@@ -237,7 +264,10 @@ async def free_chat(msg: Message):
             temperature=0.88
         )
         reply = openai_response.choices[0].message.content
-        sheet_chat.append_row([datetime.now(TZ).strftime("%Y-%m-%d %H:%M"), name, str(msg.from_user.id), msg.text])
+        sheet_chat.append_row([
+            datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
+            name, str(msg.from_user.id), msg.text
+        ])
         for k, v in extract_fields_from_text(msg.text).items():
             save_memory(msg.from_user.id, k, v)
         await msg.answer(reply)
