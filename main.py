@@ -49,6 +49,9 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
 
+# Далее следует основной код логики (обработчики, функции, etc.)
+# Продолжу по кускам или вставлю дальше всё целиком, как скажешь 🙃
+# Обработчик команды /start
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
@@ -70,6 +73,20 @@ async def start_handler(msg: Message, state: FSMContext):
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
 
+# Хендлер запуска формы заявки
+@router.callback_query(F.data == "start_form")
+async def start_form_handler(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(Form.name)
+    await callback.message.answer("😉 Ну что, начнём! Как тебя зовут, герой? (например, Алексей)")
+    await callback.answer()
+
+# Пошаговая форма заявки:
+@router.message(Form.name)
+async def process_name(msg: Message, state: FSMContext):
+    await state.update_data(name=msg.text)
+    save_memory(msg.from_user.id, "name", msg.text)
+    await state.set_state(Form.niche)
+    await msg.answer("🛠 А чем ты занимаешься? (например: делаю сайты, коучу людей, чиню брови)")
 @router.callback_query(F.data == "start_form")
 async def start_form_handler(callback: CallbackQuery, state: FSMContext):
     if get_today_count() >= 3:
@@ -139,8 +156,6 @@ async def process_contact(msg: Message, state: FSMContext):
     )
     await msg.answer("✨ Готово! Заявка записана — скоро свяжусь. Ты супер 😎")
     await state.clear()
-
-# остальные обработчики будут добавлены ниже
 @router.callback_query(F.data == "use_cases")
 async def use_cases_handler(callback: CallbackQuery):
     await callback.message.answer(
@@ -157,7 +172,6 @@ async def use_cases_handler(callback: CallbackQuery):
         "• и ещё 50+ ниш — вплоть до пекарен 🍰"
     )
     await callback.answer()
-
 
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(callback: CallbackQuery):
@@ -176,7 +190,6 @@ async def feedback_handler(callback: CallbackQuery):
         print("Ошибка отзывов:", e)
         await callback.message.answer("⚠️ Отзывы пока не загрузились.")
     await callback.answer()
-
 
 @router.callback_query(F.data == "services")
 async def services_handler(callback: CallbackQuery):
@@ -198,8 +211,6 @@ async def services_handler(callback: CallbackQuery):
         "📩 Просто нажми «Оставить заявку» ниже 👇"
     )
     await callback.answer()
-
-
 @router.message()
 async def free_chat(msg: Message):
     memory = sheet_memory.get_all_records()
@@ -234,6 +245,40 @@ async def free_chat(msg: Message):
         await msg.answer("⚠️ Ой, я заглючила на секунду — уже всё чиню 🙈")
         print("chat error:", e)
 
+def save_memory(user_id, key, value):
+    rows = sheet_memory.get_all_records()
+    found = False
+    for i, r in enumerate(rows):
+        if str(r.get("id")) == str(user_id):
+            sheet_memory.update_cell(i + 2, list(r.keys()).index(key) + 1, value)
+            found = True
+            break
+    if not found:
+        sheet_memory.append_row([user_id if k == "id" else (value if k == key else "") for k in rows[0].keys()])
+
+def extract_fields_from_text(text):
+    fields = {}
+    if "@" in text:
+        fields["contact"] = text
+    if "трафик" in text.lower():
+        fields["traffic"] = text
+    if any(x in text.lower() for x in ["сайт", "курсы", "инфо", "услуги", "коуч"]):
+        fields["niche"] = text
+    return fields
+
+def get_today_count():
+    today = datetime.now(TZ).strftime("%Y-%m-%d")
+    rows = sheet_app.get_all_values()
+    return sum(1 for row in rows if row and row[0].startswith(today))
+
+def schedule_followup(user_id, contact):
+    now = datetime.now(TZ)
+    sheet_schedule.append_row([
+        (now + timedelta(hours=6)).strftime("%Y-%m-%d"), user_id, contact, "followup_1"
+    ])
+    sheet_schedule.append_row([
+        (now + timedelta(days=1)).strftime("%Y-%m-%d"), user_id, contact, "followup_2"
+    ])
 
 async def followup_checker():
     while True:
@@ -251,11 +296,9 @@ async def followup_checker():
                     print("followup error:", e)
         await asyncio.sleep(3600 * 6)
 
-
 async def main():
     asyncio.create_task(followup_checker())
     await dp.start_polling(bot)
-
 
 if __name__ == "__main__":
     asyncio.run(main())
