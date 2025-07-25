@@ -165,10 +165,10 @@ def extract_fields_from_text(text: str) -> dict:
         "city": r"(я из|город)\s+([а-яёa-zA-Z\s\-]+)"
     }
 
-    for key, pattern in patterns.items():
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            fields[key] = match.group(1)
+for key, pattern in patterns.items():
+    match = re.search(pattern, text, re.IGNORECASE)
+    if match:
+    fields[key] = match.group(2) if match.lastindex and match.lastindex >= 2 else match.group(1)
     return fields
 
 @router.message(F.text)
