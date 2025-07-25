@@ -9,8 +9,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import gspread, pytz
-from openai import OpenAI
 
+import openai
+from openai import OpenAI
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -24,7 +25,9 @@ dp = Dispatcher(storage=MemoryStorage())
 router = Router()
 dp.include_router(router)
 
-openai.api_key = OPENAI_API_KEY
+# Новый клиент OpenAI 1.x
+openai_client = OpenAI(api_key=OPENAI_API_KEY)
+
 client = gspread.service_account_from_dict(CREDENTIALS_JSON)
 sheet = client.open_by_url(GOOGLE_SHEET_URL)
 sheet_app = sheet.worksheet("Заявки")
@@ -65,6 +68,7 @@ async def start(msg: Message):
 async def start_form(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
     await callback.message.answer("Начнём магию ✨ Как тебя зовут, солнышко? (Например: Антон)")
+
 @router.message(Form.name)
 async def form_name(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text.strip())
@@ -136,7 +140,6 @@ async def confirm_tariff(callback: CallbackQuery, state: FSMContext):
     await bot.send_message(OWNER_ID, f"🌟 Новая заявка от @{callback.from_user.username or name}:\n"
                                      f"Имя: {name}\nНиша: {niche}\nЦель: {goal}\nБюджет: {budget}\nСрочность: {urgency}\n"
                                      f"Тариф: {tariff}")
-
     await callback.message.answer("Заявка принята 🌟 Если хочешь оплатить сейчас — нажми 💳 Оплата или просто напиши — обсудим 💬")
     await state.clear()
 def update_client_memory(user_id: str, data: dict):
@@ -154,6 +157,7 @@ def update_client_memory(user_id: str, data: dict):
 
     new_row = [user_id] + [data.get(h, "") for h in headers[1:]]
     sheet_memory.append_row(new_row)
+
 
 def extract_fields_from_text(text: str) -> dict:
     fields = {}
@@ -202,11 +206,13 @@ async def gpt_reply(msg: Message, state: FSMContext):
     prompt = [{"role": "system", "content": intro}]
     if context:
         ctx = ", ".join([f"{k}: {v}" for k, v in context.items() if v])
-        prompt.append({"role": "system", "content": f"Контекст клиента: {ctx}"})
+        prompt.append({"role": "system", "content": f"Контекст клиента: {ctx}"} )
     prompt += user_history
     prompt.append({"role": "user", "content": text})
 
-    response = openai.ChatCompletion.create(
+    from openai import OpenAI
+    client = OpenAI(api_key=OPENAI_API_KEY)
+    response = client.chat.completions.create(
         model="gpt-4o",
         messages=prompt,
         temperature=0.6,
