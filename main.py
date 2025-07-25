@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
 from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.filters import Command
+from aiogram.filters import Command, CallbackQueryFilter
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -43,7 +43,6 @@ class Form(StatesGroup):
 
 main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="Оставить заявку ✍️", callback_data="start_form")],
-    [InlineKeyboardButton(text="📌 Вопросы", callback_data="faq")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
     [InlineKeyboardButton(text="💬 Просто пообщаться", callback_data="chat")],
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
@@ -124,6 +123,36 @@ async def start_handler(msg: Message, state: FSMContext):
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
 
+@router.callback_query(F.data == "services")
+async def services_handler(callback: CallbackQuery):
+    await callback.message.answer(
+        "💸 Цены — прозрачные и адекватные:\n\n"
+        "<b>1. Базовый</b> — 10 000 ₽\n• приём заявок\n• AI-ответы\n• таблица для заявок\n\n"
+        "<b>2. Стандарт</b> — 45 000 ₽\n• + расписание с занятыми слотами\n• + напоминания\n• + адаптация под нишу\n\n"
+        "<b>3. Премиум</b> — 75 000 ₽\n• всё выше + автоматизация + админ-панель\n• + лояльность и поддержка\n• + можно подключить оплату, CRM и кастомный ИИ\n\n"
+        "💥 Первым 3 клиентам — скидка до 75 000 ₽ (вместо 150 000)\nПриведи клиента — получи до 5 000 ₽\nЕсли оставим рекламу внутри — ещё -3 000 ₽"
+    )
+    await callback.answer()
+
+@router.callback_query(F.data == "use_cases")
+async def use_cases_handler(callback: CallbackQuery):
+    await callback.message.answer(
+        "📍 Боты можно адаптировать под любые задачи:\n\n"
+        "• Онлайн-запись: репетиторы, салоны, массажисты\n"
+        "• Авто и сервис: детейлинг, сто, шиномонтаж\n"
+        "• Продажи: мебель, техника, франшизы\n"
+        "• Курсы, школы, студии\n\n"
+        "И всё это — с автоматизацией, напоминаниями, таблицами и AI"
+    )
+    await callback.answer()
+
+@router.callback_query(F.data == "feedback")
+async def feedback_handler(callback: CallbackQuery):
+    await callback.message.answer(
+        "🧾 Отзывы довольных клиентов скоро будут добавлены прямо сюда! Пока можешь посмотреть примеры работающих ботов и кейсы — они говорят сами за себя."
+    )
+    await callback.answer()
+
 @router.message()
 async def free_chat(msg: Message):
     try:
@@ -143,75 +172,6 @@ async def free_chat(msg: Message):
     except Exception as e:
         await msg.answer("⚠️ Упс, возникла ошибка. Попробуй позже.")
         print("free_chat error:", e)
-
-@router.callback_query(F.data == "start_form")
-async def start_form(callback: CallbackQuery, state: FSMContext):
-    await state.set_state(Form.name)
-    await callback.message.answer("👤 Как тебя зовут? (например: Меня зовут Алексей)")
-
-@router.message(Form.name)
-async def form_name(msg: Message, state: FSMContext):
-    await state.update_data(name=msg.text)
-    save_memory(msg.from_user.id, "name", msg.text)
-    await state.set_state(Form.niche)
-    await msg.answer("📌 В какой нише ты работаешь? (например: автосервис, репетитор)")
-
-@router.message(Form.niche)
-async def form_niche(msg: Message, state: FSMContext):
-    await state.update_data(niche=msg.text)
-    save_memory(msg.from_user.id, "niche", msg.text)
-    await state.set_state(Form.goal)
-    await msg.answer("🎯 Какая цель у тебя с ботом? (например: 10 заявок в день)")
-
-@router.message(Form.goal)
-async def form_goal(msg: Message, state: FSMContext):
-    await state.update_data(goal=msg.text)
-    save_memory(msg.from_user.id, "goal", msg.text)
-    await state.set_state(Form.traffic)
-    await msg.answer("🚦 Какой трафик используешь? (например: Instagram, реклама, сайт)")
-
-@router.message(Form.traffic)
-async def form_traffic(msg: Message, state: FSMContext):
-    await state.update_data(traffic=msg.text)
-    save_memory(msg.from_user.id, "traffic", msg.text)
-    await state.set_state(Form.budget)
-    await msg.answer("💰 Какой бюджет закладываешь? (например: 30000, 50 000)")
-
-@router.message(Form.budget)
-async def form_budget(msg: Message, state: FSMContext):
-    await state.update_data(budget=msg.text)
-    save_memory(msg.from_user.id, "budget", msg.text)
-    await state.set_state(Form.contact)
-    await msg.answer("📞 Оставь контакт (телефон или @username)")
-
-@router.message(Form.contact)
-async def form_contact(msg: Message, state: FSMContext):
-    await state.update_data(contact=msg.text)
-    save_memory(msg.from_user.id, "contact", msg.text)
-    data = await state.get_data()
-    now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
-    sheet_app.append_row([
-        now,
-        data.get("name", ""),
-        msg.from_user.id,
-        data.get("niche", ""),
-        data.get("goal", ""),
-        data.get("traffic", ""),
-        data.get("budget", ""),
-        data.get("contact", "")
-    ])
-    await state.clear()
-    await msg.answer(
-        f"✅ Спасибо! Я записала:\n\n"
-        f"Имя: {data.get('name', '')}\n"
-        f"Ниша: {data.get('niche', '')}\n"
-        f"Цель: {data.get('goal', '')}\n"
-        f"Трафик: {data.get('traffic', '')}\n"
-        f"Бюджет: {data.get('budget', '')}\n"
-        f"Контакт: {data.get('contact', '')}\n\n"
-        "Я скоро свяжусь с тобой и предложу лучший вариант ✨"
-    )
-    await msg.answer("📎 Извини, но ваши персональные данные, включая имя, контакт и бюджет — я храню только временно. Моя цель — помочь вам, а не хранить инфо вечно 💌")
 
 async def main():
     await dp.start_polling(bot)
