@@ -55,6 +55,7 @@ def save_memory(user_id: int, field: str, value: str):
     if field not in headers:
         headers.append(field)
         sheet_memory.update("A1", [headers])
+
     field_index = headers.index(field) + 1
     records = sheet_memory.get_all_records()
     for idx, row in enumerate(records, start=2):
@@ -87,69 +88,22 @@ def extract_fields_from_text(text: str) -> dict:
 async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
     caption = (
-        "✨ Привет! Я — Элиан.\n"
-        "Умная, стильная, и очень работящая ассистентка 🤖\n\n"
-        "Я обрабатываю заявки, напоминаю клиентам, веду расписание, общаюсь как человек — и не прошу выходных.\n\n"
-        "Уже приношу заявки для:\n"
-        "🛋 @SofaMasterBot\n🚘 @DetailingShowroomBot\n🎀 @SmartCloser15Bot\n\n"
-        "📌 Нажми кнопку ниже и расскажи о себе ✍️"
+        "🔹 Привет, солнце 🌞\n\n"
+        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
+        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
+        "Вот 4 живых примера, которые уже приносят заявки:\n\n"
+        "🛋 @SofaMasterBot — студия по продаже диванов\n"
+        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
+        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n"
+        "🎓 @santafe2025_bot — франшиза детского сада\n\n"
+        "📌 Все боты работают сами:\n"
+        "• ведут расписание и память\n"
+        "• отвечают на вопросы\n"
+        "• продают услуги\n"
+        "• напоминают клиенту\n\n"
+        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
-
-@router.callback_query(F.data == "use_cases")
-async def use_cases_handler(callback: CallbackQuery):
-    await callback.message.answer(
-        "📍 Где мои клоны уже применяются:\n\n"
-        "• студии мебели и диванов 🛋\n"
-        "• СТО и авто-детейлинг 🚗\n"
-        "• стоматологии и клиники 🦷\n"
-        "• репетиторы и коучи 📚\n"
-        "• салоны красоты и бровисты 💅\n"
-        "• психологи, астрологи 🔮\n"
-        "• детские сады и школы 👶\n"
-        "• фотографы и видеографы 📸\n"
-        "• клининг и ремонт 🧼🔧\n"
-        "• онлайн-курсы и марафоны 🎓\n"
-        "• турагентства и эвенты ✈️\n"
-        "• и ещё 50+ направлений 🎯"
-    )
-    await callback.answer()
-
-@router.callback_query(F.data == "feedback")
-async def feedback_handler(callback: CallbackQuery):
-    files = sorted([f for f in listdir("images/reviews") if isfile(join("images/reviews", f))])
-    album = [InputMediaPhoto(media=FSInputFile(f"images/reviews/{name}")) for name in files]
-    if album:
-        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
-        await callback.message.answer_media_group(media=album)
-    else:
-        await callback.message.answer("Папка с отзывами пуста. Добавь картинки в images/reviews/")
-    await callback.answer()
-@router.callback_query(F.data == "services")
-async def services_handler(callback: CallbackQuery):
-    await callback.message.answer(
-        "👋 <b>Привет!</b>\n"
-        "Если тебе нужен Telegram-бот, который <b>реально работает</b> и <b>сам собирает клиентов</b> — вот 2 живых примера:\n\n"
-        "🛋 <b>@SofaMasterBot</b> — бот для продажи диванов\n"
-        "🚘 <b>@DetailingShowroomBot</b> — бот для авто-детейлинга\n"
-        "🎀 <b>@SmartCloser15Bot</b> — <i>бот-презентация с ассистенткой Элиан</i>\n\n"
-        "Они:\n"
-        "✅ принимают заявки 24/7\n"
-        "✅ сами подбирают время и не допускают пересечений\n"
-        "✅ напоминают клиенту о визите\n"
-        "✅ ведут расписание и чат\n"
-        "✅ записывают всё в таблицу\n"
-        "✅ отвечают на любые вопросы — прямо в чате (AI-ассистент внутри)\n\n"
-        "📌 <i>Решают всё без участия человека — экономят тебе часы и нервы</i>\n\n"
-        "💸 <b>Тарифы:</b>\n"
-        "🔥 <b>STARTER — 30 000 ₽</b>\n• Приём заявок\n• AI-ответы\n• Таблица заявок\n\n"
-        "🚀 <b>BUSINESS — 45 000 ₽</b>\n• Всё из Starter\n• Умное расписание + напоминания\n• Адаптация под нишу\n\n"
-        "👑 <b>ULTIMATE — 75 000 ₽</b>\n• Всё из Business\n• Админ-панель\n• Оплата, CRM, доработка\n\n"
-        "🔥 <b>АКЦИИ:</b>\n• Скидка до 75 000 ₽ первым 3 клиентам\n• –5 000 ₽ за каждого друга (до 10)\n• –3 000 ₽ с тегом в боте\n\n"
-        "💬 Остались вопросы? Напиши ассистентке Элиан — @SmartCloser15Bot"
-    )
-    await callback.answer()
-
 @router.callback_query(F.data == "start_form")
 async def start_form_handler(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
@@ -222,14 +176,16 @@ async def free_chat(msg: Message):
     context = next((row for row in memory if str(row.get("id")) == str(msg.from_user.id)), {})
     name = context.get("name", "")
     info = f"Имя: {name}, Ниша: {context.get('niche')}, Цель: {context.get('goal')}, Трафик: {context.get('traffic')}, Бюджет: {context.get('budget')}"
+
     prompt = [
         {"role": "system", "content": (
-            "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная, игривая и заботливая девушка, "
+            "Ты — Telegram-ассистентка по имени Элеан. Общайся как умная, уверенная, игривая и заботливая девушка, "
             "которая ведёт клиента легко, тепло и с юмором. Ты не говоришь как бот, ты флиртуешь в меру и создаёшь настроение ✨. "
             f"У тебя уже есть информация: {info}"
         )},
         {"role": "user", "content": msg.text}
     ]
+
     try:
         openai_response = openai.chat.completions.create(
             model="gpt-4",
@@ -237,7 +193,10 @@ async def free_chat(msg: Message):
             temperature=0.88
         )
         reply = openai_response.choices[0].message.content
-        sheet_chat.append_row([datetime.now(TZ).strftime("%Y-%m-%d %H:%M"), name, str(msg.from_user.id), msg.text])
+        sheet_chat.append_row([
+            datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
+            name, str(msg.from_user.id), msg.text
+        ])
         for k, v in extract_fields_from_text(msg.text).items():
             save_memory(msg.from_user.id, k, v)
         await msg.answer(reply)
