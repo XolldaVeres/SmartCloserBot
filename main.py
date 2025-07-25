@@ -1,17 +1,17 @@
-# ✅ ФУЛЛ-КОД ОБНОВЛЁННОГО БОТА "ЭЛИАН" С УМНОЙ ПАМЯТЬЮ, АНАЛИЗОМ И ПОДБОРКОЙ ПАКЕТОВ
-
 import os, json, asyncio, re
 from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputMediaPhoto
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import gspread, openai, pytz
+from os import listdir
+from os.path import isfile, join
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -30,6 +30,7 @@ client = gspread.service_account_from_dict(CREDENTIALS_JSON)
 sheet = client.open_by_url(GOOGLE_SHEET_URL)
 sheet_app = sheet.worksheet("Заявки")
 sheet_memory = sheet.worksheet("Память")
+sheet_schedule = sheet.worksheet("Расписание")
 sheet_chat = sheet.worksheet("Чат")
 
 TZ = pytz.timezone("Asia/Vladivostok")
@@ -48,6 +49,120 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
+
+caption = (
+    "💎 Привет, солнце 🌞\n\n"
+    "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
+    "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
+    "Вот 4 живых примера, которые уже приносят заявки:\n\n"
+    "🛋 @SofaMasterBot\n"
+    "🚘 @DetailingShowroomBot\n"
+    "🎀 @SmartCloser15Bot\n"
+    "🎓 @santafe2025_bot\n\n"
+    "📌 Все боты работают сами:\n"
+    "• ведут расписание и память\n"
+    "• отвечают на вопросы\n"
+    "• продают услуги\n"
+    "• напоминают клиенту\n\n"
+    "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
+)
+
+@router.message(Command("start"))
+async def start_handler(msg: Message, state: FSMContext):
+    photo = FSInputFile("images/photo2.jpg")
+    await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
+
+@router.callback_query(F.data == "start_form")
+async def start_form_handler(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(Form.name)
+    await callback.message.answer("😉 Ну что, начнём! Как тебя зовут?")
+    await callback.answer()
+
+@router.message(Form.name)
+async def process_name(msg: Message, state: FSMContext):
+    await state.update_data(name=msg.text)
+    save_memory(msg.from_user.id, "name", msg.text)
+    await state.set_state(Form.niche)
+    await msg.answer("🛠 Чем ты занимаешься?")
+
+@router.message(Form.niche)
+async def process_niche(msg: Message, state: FSMContext):
+    await state.update_data(niche=msg.text)
+    save_memory(msg.from_user.id, "niche", msg.text)
+    await state.set_state(Form.goal)
+    await msg.answer("🎯 Что бы ты хотел доверить мне?")
+
+@router.message(Form.goal)
+async def process_goal(msg: Message, state: FSMContext):
+    await state.update_data(goal=msg.text)
+    save_memory(msg.from_user.id, "goal", msg.text)
+    await state.set_state(Form.traffic)
+    await msg.answer("📣 Где ты ловишь клиентов?")
+
+@router.message(Form.traffic)
+async def process_traffic(msg: Message, state: FSMContext):
+    await state.update_data(traffic=msg.text)
+    save_memory(msg.from_user.id, "traffic", msg.text)
+    await state.set_state(Form.budget)
+    await msg.answer("💸 Какой у тебя бюджет?")
+
+@router.message(Form.budget)
+async def process_budget(msg: Message, state: FSMContext):
+    await state.update_data(budget=msg.text)
+    save_memory(msg.from_user.id, "budget", msg.text)
+    await state.set_state(Form.contact)
+    await msg.answer("📞 Контакт — @юзернейм или номер")
+
+@router.message(Form.contact)
+async def process_contact(msg: Message, state: FSMContext):
+    await state.update_data(contact=msg.text)
+    save_memory(msg.from_user.id, "contact", msg.text)
+    data = await state.get_data()
+    now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
+    sheet_app.append_row([
+        now, msg.from_user.full_name, msg.from_user.id,
+        data.get("name"), data.get("niche"), data.get("goal"),
+        data.get("traffic"), data.get("budget"), data.get("contact")
+    ])
+    await bot.send_message(
+        OWNER_ID,
+        f"📩 Новая заявка\n\nИмя: {data.get('name')}\nНиша: {data.get('niche')}\nЦель: {data.get('goal')}\nТрафик: {data.get('traffic')}\nБюджет: {data.get('budget')}\nКонтакт: {data.get('contact')}\nВремя: {now}"
+    )
+    await msg.answer("✨ Готово! Заявка записана — скоро свяжусь 😎")
+    await state.clear()
+
+@router.message()
+async def free_chat(msg: Message):
+    memory = sheet_memory.get_all_records()
+    context = next((row for row in memory if str(row.get("id")) == str(msg.from_user.id)), {})
+    name = context.get("name", "")
+    info = f"Имя: {name}, Ниша: {context.get('niche')}, Цель: {context.get('goal')}, Трафик: {context.get('traffic')}, Бюджет: {context.get('budget')}"
+
+    prompt = [
+        {"role": "system", "content": (
+            "Ты — Telegram-ассистентка по имени Элиан. Умная, уверенная, вдохновляющая. Общайся по делу, тепло, уважительно.\n"
+            f"Вот что уже известно: {info}"
+        )},
+        {"role": "user", "content": msg.text}
+    ]
+
+    try:
+        openai_response = openai.chat.completions.create(
+            model="gpt-4",
+            messages=prompt,
+            temperature=0.88
+        )
+        reply = openai_response.choices[0].message.content
+        sheet_chat.append_row([
+            datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
+            name, str(msg.from_user.id), msg.text
+        ])
+        for k, v in extract_fields_from_text(msg.text).items():
+            save_memory(msg.from_user.id, k, v)
+        await msg.answer(reply)
+    except Exception as e:
+        await msg.answer("⚠️ Ошибка. Уже чиню 🙈")
+        print("chat error:", e)
 
 def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
@@ -69,61 +184,18 @@ def save_memory(user_id: int, field: str, value: str):
 def extract_fields_from_text(text: str) -> dict:
     result = {}
     patterns = {
-        "interests": r"(хочу|интересует|нужно|мечтаю|надо).{0,30}(заявки|рост|клиенты|автоматизац|чат|бот)",
-        "style": r"(дружелюбно|официально|по-своему|честно|вежливо)",
-        "pain": r"(устал|надоело|забываю|нет времени|теряю заявки)",
-        "goal": r"(цель|хочу|ищу).{0,20}(бот|ассистент|инструмент)"
+        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
+        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
+        "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
+        "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
+        "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
+        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
     }
     for key, pattern in patterns.items():
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
             result[key] = match.group(0).strip()
     return result
-
-@router.message(Command("start"))
-async def start_handler(msg: Message, state: FSMContext):
-    photo = FSInputFile("images/photo2.jpg")
-    caption = (
-        "💎 Привет, солнце 🌞\n\n"
-        "Я — Элиан, Telegram-ассистентка. Вместо 'бота' — я твой отдел продаж.\n"
-        "Отвечаю, собираю заявки, напоминаю и веду всё в таблице.\n\n"
-        "Вот боты, которые уже работают:\n"
-        "🛋 @SofaMasterBot\n🚘 @DetailingShowroomBot\n🎓 @santafe2025_bot\n\n"
-        "📌 Базовый — 10К • Стандарт — 45К • Премиум — 75К\n"
-        "Каждый умеет больше. Но даже простой — экономит 40+ часов в месяц.\n"
-        "Нажми кнопку и расскажи немного о себе ✍️"
-    )
-    await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
-
-@router.message()
-async def smart_chat(msg: Message):
-    memory = sheet_memory.get_all_records()
-    user_id = msg.from_user.id
-    context = next((row for row in memory if str(row.get("id")) == str(user_id)), {})
-    intro = f"Имя: {context.get('name','')}, Ниша: {context.get('niche','')}, Цель: {context.get('goal','')}"
-
-    prompt = [
-        {"role": "system", "content": (
-            f"Ты — умная Telegram-ассистентка Элиан. Говоришь уверенно, дружелюбно, вдохновляюще."
-            f"флиртуешь, но умеренно. У тебя есть данные: {intro}.\n"
-            f"Ты умеешь советовать подходящий тариф (30К / 45К / 75К) в зависимости от бюджета, целей, задач."
-        )},
-        {"role": "user", "content": msg.text}
-    ]
-
-    try:
-        response = openai.chat.completions.create(
-            model="gpt-4",
-            messages=prompt,
-            temperature=0.8
-        )
-        reply = response.choices[0].message.content
-        for k, v in extract_fields_from_text(msg.text).items():
-            save_memory(user_id, k, v)
-        await msg.answer(reply)
-    except Exception as e:
-        print("OpenAI Error:", e)
-        await msg.answer("⚠️ Ошибка ответа. Я уже чиню!")
 
 async def main():
     await dp.start_polling(bot)
