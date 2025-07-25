@@ -27,9 +27,9 @@ openai.api_key = OPENAI_API_KEY
 client = gspread.service_account_from_dict(CREDENTIALS_JSON)
 sheet = client.open_by_url(GOOGLE_SHEET_URL)
 sheet_app = sheet.worksheet("Заявки")
-sheet_memory = sheet.worksheet("Память")
-sheet_schedule = sheet.worksheet("Расписание")
-sheet_chat = sheet.worksheet("Чат")
+sheet_memory = sheet.worksheet("\u041fамять")
+sheet_schedule = sheet.worksheet("\u0420асписание")
+sheet_chat = sheet.worksheet("\u0427ат")
 
 TZ = pytz.timezone("Asia/Vladivostok")
 
@@ -44,7 +44,7 @@ class Form(StatesGroup):
 main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="✍️ Заявка", callback_data="start_form")],
     [InlineKeyboardButton(text="❓ Вопросы", callback_data="faq")],
-    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
+    [InlineKeyboardButton(text="🦾 Отзывы", callback_data="feedback")],
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
@@ -54,49 +54,75 @@ async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
     caption = (
         "🔹 Привет, солнце 🌞\n\n"
-        "Я — Элиан, твой персональный AI‑ассистент по Telegram‑ботам. Я вдохновляю, мотивирую и поддерживаю.\n\n"
-        "Мои коллеги уже собрали заявки и доверие в разных нишах:\n"
-        "🛋 @SofaMasterBot — мебель\n"
-        "🚘 @DetailingShowroomBot — детейлинг\n"
-        "🎀 @SmartCloser15Bot — презентационный бот\n"
-        "🎓 @santafe2025_bot — франшиза детского сада\n\n"
-        "Я помогу тебе автоматизировать продажи, поддержку и презентации — 24/7, как надёжный сотрудник.\n\n"
-        "Просто нажми кнопку ниже — и расскажи мне о своём бизнесе ✍️"
+        "Я — Элиан, твой AI-ассистент по Telegram-ботам. Я вдохновляю, мотивирую и поддерживаю.\n\n"
+        "Хочешь пробнуть свой бизнес? Поговорим :)"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
 
-# ... (остальная часть осталась без изменений, кроме строки values[idx‑1] = value)
+@router.callback_query(F.data == "faq")
+async def faq(callback: CallbackQuery):
+    await callback.message.answer("💬 Задай вопрос — я подскажу по тарифам, срокам, выгодам и как бот поможет твоему бизнесу!")
 
-def save_memory(user_id: int, field: str, value: str):
+@router.callback_query(F.data == "feedback")
+async def feedback(callback: CallbackQuery):
+    await callback.message.answer("🦾 Вот несколько отзывов:")
+    # Можно добавить отправку фото-отзывов тут
+
+@router.callback_query(F.data == "services")
+async def services(callback: CallbackQuery):
+    await callback.message.answer("💰 Бот от 20к до 100к+ в зависимости от задач. Простой — заявки, AI, таблица. Премиум — расписание, CRM, интеграции.")
+
+@router.callback_query(F.data == "use_cases")
+async def use_cases(callback: CallbackQuery):
+    await callback.message.answer("📍 Подходит для: детейлинг, мебель, курсы, врачи, авто, салоны красоты, школы, юристы, продюсеры и др.")
+
+@router.callback_query(F.data == "start_form")
+async def start_form(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(Form.name)
+    await callback.message.answer("✍️ Как тебя зовут?")
+
+@router.message(Form.name)
+async def form_name(msg: Message, state: FSMContext):
+    await state.update_data(name=msg.text)
+    await state.set_state(Form.niche)
+    await msg.answer("🔹 Чем занимаешься?")
+
+@router.message(Form.niche)
+async def form_niche(msg: Message, state: FSMContext):
+    await state.update_data(niche=msg.text)
+    await state.set_state(Form.goal)
+    await msg.answer("🌟 Какая цель у бота?")
+
+@router.message(Form.goal)
+async def form_goal(msg: Message, state: FSMContext):
+    await state.update_data(goal=msg.text)
+    await state.set_state(Form.budget)
+    await msg.answer("💸 Какой бюджет?")
+
+@router.message(Form.budget)
+async def form_budget(msg: Message, state: FSMContext):
+    await state.update_data(budget=msg.text)
+    await state.set_state(Form.contact)
+    await msg.answer("📞 Телефон или @ник")
+
+@router.message(Form.contact)
+async def form_contact(msg: Message, state: FSMContext):
+    data = await state.get_data()
+    await msg.answer(f"✅ Спасибо! Заявка принята:\nИмя: {data.get('name')}\nНиша: {data.get('niche')}\nЦель: {data.get('goal')}\nБюджет: {data.get('budget')}\nКонтакт: {msg.text}")
+    await state.clear()
+
+@router.message()
+async def ai_chat(msg: Message):
     try:
-        headers = sheet_memory.row_values(1)
-        if not headers:
-            headers = ["id", "name", "niche", "goal", "traffic", "budget", "contact"]
-            sheet_memory.append_row(headers)
-            headers = sheet_memory.row_values(1)
-        if field not in headers:
-            headers.append(field)
-            sheet_memory.update("A1", [headers])
-        idx = headers.index(field) + 1
-        records = sheet_memory.get_all_records()
-        found = False
-        for i, row in enumerate(records, start=2):
-            if str(row.get("id")) == str(user_id):
-                values = sheet_memory.row_values(i)
-                if len(values) < len(headers):
-                    values += [""] * (len(headers) - len(values))
-                values[idx-1] = value  # <-- исправленный минус
-                sheet_memory.update(f"A{i}", [values])
-                found = True
-                break
-        if not found:
-            new = {h: (value if h == field else "") for h in headers}
-            new["id"] = user_id
-            sheet_memory.append_row([new.get(h, "") for h in headers])
+        prompt = [
+            {"role": "system", "content": "Ты — Telegram-ассистентка Элиан. Вдохновляешь, подсказываешь, помогаешь подобрать тариф под бизнес клиента."},
+            {"role": "user", "content": msg.text}
+        ]
+        r = openai.chat.completions.create(model="gpt-4", messages=prompt, temperature=0.8)
+        await msg.answer(r.choices[0].message.content)
     except Exception as e:
-        print("save_memory error:", e)
-
-# ... (всё остальное из предыдущей версии без изменений)
+        print("GPT error:", e)
+        await msg.answer("⚠️ Упс! Что-то пошло не так. Попробуй ещё раз.")
 
 async def main():
     await dp.start_polling(bot)
