@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputMediaPhoto, InputMedia
+from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputMediaPhoto
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -47,6 +47,29 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
+
+def save_memory(user_id: int, field: str, value: str):
+    headers = sheet_memory.row_values(1)
+    if field not in headers:
+        headers.append(field)
+        sheet_memory.update("A1", [headers])
+    field_index = headers.index(field) + 1
+    records = sheet_memory.get_all_records()
+    for idx, row in enumerate(records, start=2):
+        if str(row.get("id")) == str(user_id):
+            sheet_memory.update_cell(idx, field_index, value)
+            return
+    new_row = {h: "" for h in headers}
+    new_row["id"] = user_id
+    new_row[field] = value
+    values = [new_row.get(h, "") for h in headers]
+    sheet_memory.append_row(values)
+
+def get_memory(user_id: int):
+    for row in sheet_memory.get_all_records():
+        if str(row.get("id")) == str(user_id):
+            return row
+    return {}
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
@@ -139,7 +162,6 @@ async def process_contact(msg: Message, state: FSMContext):
     )
     await msg.answer("✨ Готово! Заявка записана — скоро свяжусь. Ты супер 😎")
     await state.clear()
-
 @router.callback_query(F.data == "services")
 async def service_offer(callback: CallbackQuery):
     memory = get_memory(callback.from_user.id)
@@ -170,93 +192,71 @@ async def cb_use_cases(callback: CallbackQuery):
         "Главное — у тебя есть клиент, а бот берёт на себя рутину"
     )
     await callback.answer()
-
 @router.callback_query(F.data == "feedback")
-async def cb_reviews(callback: CallbackQuery):
-    folder = "images/reviews"
-    photos = [f"{folder}/{f}" for f in os.listdir(folder) if f.endswith(('.jpg', '.png'))]
-    media = [InputMediaPhoto(media=FSInputFile(photo)) for photo in photos]
-    if media:
-        await callback.message.answer_media_group(media)
-    else:
-        await callback.message.answer("🧐 Пока отзывов нет — скоро будут!")
+async def cb_feedback(callback: CallbackQuery):
+    media_group = [
+        InputMediaPhoto(media=FSInputFile(f"images/reviews/{img}"))
+        for img in os.listdir("images/reviews") if img.endswith(".png") or img.endswith(".jpg")
+    ]
+    await callback.message.answer("📢 Отзывы клиентов:")
+    await bot.send_media_group(callback.message.chat.id, media_group)
     await callback.answer()
 
-def save_memory(user_id: int, field: str, value: str):
-    headers = sheet_memory.row_values(1)
-    if field not in headers:
-        headers.append(field)
-        sheet_memory.update("A1", [headers])
-    field_index = headers.index(field) + 1
-    records = sheet_memory.get_all_records()
-    for idx, row in enumerate(records, start=2):
-        if str(row.get("id")) == str(user_id):
-            sheet_memory.update_cell(idx, field_index, value)
-            return
-    new_row = {h: "" for h in headers}
-    new_row["id"] = user_id
-    new_row[field] = value
-    values = [new_row.get(h, "") for h in headers]
-    sheet_memory.append_row(values)
-
-def get_memory(user_id: int):
-    for row in sheet_memory.get_all_records():
-        if str(row.get("id")) == str(user_id):
-            return row
-    return {}
-def extract_fields_from_text(text: str) -> dict:
-    result = {}
-    patterns = {
-        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
-        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
-        "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
-        "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
-        "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
-        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
-    }
-    for key, pattern in patterns.items():
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            result[key] = match.group(0).strip()
-    return result
-
 @router.message()
-async def free_chat(msg: Message):
+async def gpt_reply(msg: Message):
+    text = msg.text.strip()
+    user_id = str(msg.from_user.id)
+    now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
+    sheet_chat.append_row([now, msg.from_user.full_name, user_id, text])
+
     memory = get_memory(msg.from_user.id)
-    name = memory.get("name", "")
-    info = (
-        f"Имя: {name}, "
-        f"Ниша: {memory.get('niche', '')}, "
-        f"Цель: {memory.get('goal', '')}, "
-        f"Трафик: {memory.get('traffic', '')}, "
-        f"Бюджет: {memory.get('budget', '')}"
-    )
+    context = ", ".join([f"{k}: {v}" for k, v in memory.items() if k != "id" and v])
+
     prompt = [
-        {"role": "system", "content": (
-            "Ты — Telegram-ассистентка по имени Элеан. Общайся как умная, уверенная, игривая и заботливая девушка, "
-            "которая ведёт клиента легко, тепло и с юмором. Ты не говоришь как бот, ты флиртуешь в меру и создаёшь настроение ✨. "
-            f"У тебя уже есть информация: {info}"
-        )},
-        {"role": "user", "content": msg.text}
+        {"role": "system", "content": "Ты — Элеан. AI-презентатор, который умно ведёт беседу, помогает оформить заявку, уточняет детали, запоминает и подталкивает к покупке. Отвечай живо, кратко, по делу, с человеческим стилем."},
     ]
+    if context:
+        prompt.append({"role": "system", "content": f"Контекст: {context}"})
+    prompt.append({"role": "user", "content": text})
 
     try:
-        openai_response = openai.chat.completions.create(
-            model="gpt-4",
+        response = openai.chat.completions.create(
+            model="gpt-4o",
             messages=prompt,
-            temperature=0.88
+            temperature=0.6,
+            max_tokens=400
         )
-        reply = openai_response.choices[0].message.content
-        sheet_chat.append_row([
-            datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
-            name, str(msg.from_user.id), msg.text, reply
-        ])
-        for k, v in extract_fields_from_text(msg.text).items():
-            save_memory(msg.from_user.id, k, v)
-        await msg.answer(reply)
-    except Exception as e:
-        print("GPT Error:", e)
-        await msg.answer("⚠️ Ой, я заглючила на секунду — уже всё чиню 🙈")
+        reply = response.choices[0].message.content
+    except:
+        reply = "⚠️ Что-то пошло не так. Попробуй ещё раз."
+
+    extract_patterns = {
+        "name": r"(?:меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
+        "niche": r"(?:занимаюсь|работаю|по нише)\s+([а-яёa-zA-Z\s\-]+)",
+        "goal": r"(?:хочу|нужно|ищу).{0,30}(бот|заявк|автоматизац|чтобы|цель)",
+        "traffic": r"(?:трафик|клиентов|поток).{0,10}(instagram|сарафан|сайт|авито|реклама)",
+        "budget": r"(?:бюджет|до|в районе)\s*(\d{4,6})",
+        "contact": r"(@[\w\d_]{4,}|\+7\d{10}|\d{10}|[\w_.+-]+@[\w-]+\.[\w-.]+)"
+    }
+    for field, pattern in extract_patterns.items():
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            save_memory(msg.from_user.id, field, match.group(1))
+
+    await msg.answer(reply)
+@router.callback_query(F.data == "feedback")
+async def show_feedback(callback: CallbackQuery):
+    images = [
+        FSInputFile("images/reviews/1.png"),
+        FSInputFile("images/reviews/2.png"),
+        FSInputFile("images/reviews/3.png"),
+        FSInputFile("images/reviews/4.png"),
+        FSInputFile("images/reviews/5.png"),
+    ]
+    media_group = [InputMediaPhoto(media=img) for img in images]
+    await callback.message.answer("🧾 Вот что говорят мои клиенты:")
+    await bot.send_media_group(callback.message.chat.id, media=media_group)
+    await callback.answer()
 
 async def main():
     await dp.start_polling(bot)
