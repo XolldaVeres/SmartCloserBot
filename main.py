@@ -47,7 +47,6 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
-
 def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
     if field not in headers:
@@ -112,46 +111,51 @@ async def use_cases_handler(callback: CallbackQuery):
         "• и ещё 50+ направлений 🎯"
     )
     await callback.answer()
-
 @router.callback_query(F.data == "start_form")
 async def start_form_handler(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
-    await callback.message.answer("😉 Окей, давай знакомиться! Как тебя зовут? (например, Алексей)")
+    await callback.message.answer("😉 Ну что, начнём! Как тебя зовут, герой? (например, Алексей)")
     await callback.answer()
 
 @router.message(Form.name)
 async def process_name(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text)
+    save_memory(msg.from_user.id, "name", msg.text)
     await state.set_state(Form.niche)
-    await msg.answer("🛠 А чем ты занимаешься? (можно просто — 'делаю сайты', 'коучу людей', 'отбеливаю зубы')")
+    await msg.answer("🛠 А чем ты занимаешься? (например: делаю сайты, коучу людей, чиню брови)")
 
 @router.message(Form.niche)
 async def process_niche(msg: Message, state: FSMContext):
     await state.update_data(niche=msg.text)
+    save_memory(msg.from_user.id, "niche", msg.text)
     await state.set_state(Form.goal)
-    await msg.answer("🎯 Что хочешь автоматизировать? (заявки, расписание, ответы?)")
+    await msg.answer("🎯 Что бы ты хотел доверить мне? (например: заявки, расписание, чат)")
 
 @router.message(Form.goal)
 async def process_goal(msg: Message, state: FSMContext):
     await state.update_data(goal=msg.text)
+    save_memory(msg.from_user.id, "goal", msg.text)
     await state.set_state(Form.traffic)
-    await msg.answer("📣 Откуда идут клиенты? (Instagram, сарафан, сайт?)")
+    await msg.answer("📣 Где ты ловишь клиентов? (инстаграм, сарафан, сайт?)")
 
 @router.message(Form.traffic)
 async def process_traffic(msg: Message, state: FSMContext):
     await state.update_data(traffic=msg.text)
+    save_memory(msg.from_user.id, "traffic", msg.text)
     await state.set_state(Form.budget)
-    await msg.answer("💸 Какой бюджет планируешь? (например: 30к, до 50к)")
+    await msg.answer("💸 Какой бюджет примерно планируешь? (30к, до 50к, по любви?)")
 
 @router.message(Form.budget)
 async def process_budget(msg: Message, state: FSMContext):
     await state.update_data(budget=msg.text)
+    save_memory(msg.from_user.id, "budget", msg.text)
     await state.set_state(Form.contact)
-    await msg.answer("📞 И финальный штрих — как с тобой связаться? (телефон, @юзернейм или почта)")
+    await msg.answer("📞 Оставь контакт — @юзернейм, телефон или почта, куда писать 💌")
 
 @router.message(Form.contact)
 async def process_contact(msg: Message, state: FSMContext):
     await state.update_data(contact=msg.text)
+    save_memory(msg.from_user.id, "contact", msg.text)
     data = await state.get_data()
     now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
     sheet_app.append_row([
@@ -170,9 +174,8 @@ async def process_contact(msg: Message, state: FSMContext):
         f"📞 Контакт: {data.get('contact')}\n"
         f"🕒 Время: {now}"
     )
-    await msg.answer("🎉 Всё, ты в базе! Спасибо, что доверяешь. Скоро покажу, как бот может упростить тебе жизнь ✨")
+    await msg.answer("✨ Готово! Заявка записана — скоро свяжусь. Ты супер 😎")
     await state.clear()
-
 @router.callback_query(F.data == "services")
 async def services_handler(callback: CallbackQuery):
     await callback.message.answer(
@@ -190,13 +193,13 @@ async def services_handler(callback: CallbackQuery):
 
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(callback: CallbackQuery):
-    album = [
-        InputMediaPhoto(FSInputFile("images/reviews/phot1.jpg")),
-        InputMediaPhoto(FSInputFile("images/reviews/phot2.jpg")),
-        InputMediaPhoto(FSInputFile("images/reviews/phot3.jpg"))
-    ]
-    await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
-    await callback.message.answer_media_group(album)
+    files = sorted(os.listdir("images/reviews"))
+    media = [InputMediaPhoto(FSInputFile(f"images/reviews/{name}")) for name in files if name.endswith((".jpg", ".png"))]
+    if media:
+        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
+        await callback.message.answer_media_group(media)
+    else:
+        await callback.message.answer("❌ Отзывы временно недоступны.")
     await callback.answer()
 
 @router.message()
@@ -207,8 +210,9 @@ async def free_chat(msg: Message):
     info = f"Имя: {name}, Ниша: {context.get('niche')}, Цель: {context.get('goal')}, Трафик: {context.get('traffic')}, Бюджет: {context.get('budget')}"
     prompt = [
         {"role": "system", "content": (
-            "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная, чуть дерзкая девушка. "
-            "Ты вдохновляешь, не продаёшь. Отвечай легко, с примерами и теплотой. Клиент: " + info
+            "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная, игривая и заботливая девушка, "
+            "которая ведёт клиента легко, тепло и с юмором. Ты не говоришь как бот, ты флиртуешь в меру и создаёшь настроение ✨. "
+            f"У тебя уже есть информация: {info}"
         )},
         {"role": "user", "content": msg.text}
     ]
@@ -216,7 +220,7 @@ async def free_chat(msg: Message):
         openai_response = openai.chat.completions.create(
             model="gpt-4",
             messages=prompt,
-            temperature=0.85
+            temperature=0.88
         )
         reply = openai_response.choices[0].message.content
         sheet_chat.append_row([datetime.now(TZ).strftime("%Y-%m-%d %H:%M"), name, str(msg.from_user.id), msg.text])
@@ -224,7 +228,7 @@ async def free_chat(msg: Message):
             save_memory(msg.from_user.id, k, v)
         await msg.answer(reply)
     except Exception as e:
-        await msg.answer("⚠️ Упс, я слегка заглючила. Уже чинюсь!")
+        await msg.answer("⚠️ Ой, я заглючила на секунду — уже всё чиню 🙈")
         print("chat error:", e)
 
 async def main():
