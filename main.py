@@ -1,17 +1,15 @@
 import os, json, asyncio, re
-from datetime import datetime
+from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputMediaPhoto
+from aiogram.types import Message, FSInputFile, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import gspread, openai, pytz
-from os import listdir
-from os.path import isfile, join
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -47,24 +45,16 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="Оставить заявку ✍️", callback_data="start_form")],
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
-    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
+    [InlineKeyboardButton(text="🗾 Отзывы", callback_data="feedback")]
 ])
 
 caption = (
-    "💎 Привет, солнце 🌞\n\n"
+    "💫 Привет, солнце 🌞\n\n"
     "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
-    "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
-    "Вот 4 живых примера, которые уже приносят заявки:\n\n"
-    "🛋 @SofaMasterBot\n"
-    "🚘 @DetailingShowroomBot\n"
-    "🎀 @SmartCloser15Bot\n"
-    "🎓 @santafe2025_bot\n\n"
-    "📌 Все боты работают сами:\n"
-    "• ведут расписание и память\n"
-    "• отвечают на вопросы\n"
-    "• продают услуги\n"
-    "• напоминают клиенту\n\n"
-    "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
+    "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов.\n\n"
+    "Вот 4 живых примера:\n🛋 @SofaMasterBot\n🚘 @DetailingShowroomBot\n🎀 @SmartCloser15Bot\n🎓 @santafe2025_bot\n\n"
+    "📌 Все боты:\n• ведут расписание и память\n• отвечают на вопросы\n• продают\n• напоминают клиенту\n\n"
+    "Хочешь такого же? Я помогу. Нажми кнопку ниже ✍️"
 )
 
 @router.message(Command("start"))
@@ -119,50 +109,71 @@ async def process_contact(msg: Message, state: FSMContext):
     save_memory(msg.from_user.id, "contact", msg.text)
     data = await state.get_data()
     now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
+
+    today = now.split(" ")[0]
+    records = sheet_schedule.get_all_values()[1:]
+    count_today = sum(1 for row in records if row and row[0] == today)
+    if count_today >= 3:
+        await msg.answer("⛔️ Сегодня уже много заявок. Хочешь, подберу свободный день?")
+    else:
+        sheet_schedule.append_row([today, now.split(" ")[1], "Презентация", data.get("name"), data.get("contact")])
+
     sheet_app.append_row([
         now, msg.from_user.full_name, msg.from_user.id,
         data.get("name"), data.get("niche"), data.get("goal"),
         data.get("traffic"), data.get("budget"), data.get("contact")
     ])
-    await bot.send_message(
-        OWNER_ID,
-        f"📩 Новая заявка\n\nИмя: {data.get('name')}\nНиша: {data.get('niche')}\nЦель: {data.get('goal')}\nТрафик: {data.get('traffic')}\nБюджет: {data.get('budget')}\nКонтакт: {data.get('contact')}\nВремя: {now}"
-    )
+
+    await bot.send_message(OWNER_ID,
+        f"📩 Новая заявка\n\nИмя: {data.get('name')}\nНиша: {data.get('niche')}\nЦель: {data.get('goal')}\nТрафик: {data.get('traffic')}\nБюджет: {data.get('budget')}\nКонтакт: {data.get('contact')}\nВремя: {now}")
     await msg.answer("✨ Готово! Заявка записана — скоро свяжусь 😎")
     await state.clear()
+
+@router.callback_query(F.data == "services")
+async def cb_services(callback: CallbackQuery):
+    text = (
+        "👋 <b>Привет!</b>\n"
+        "Вот примеры ботов: @SofaMasterBot, @DetailingShowroomBot, @SmartCloser15Bot\n\n"
+        "<b>Тарифы:</b>\n"
+        "🔥 STARTER — 30 000 ₽\n• Заявки\n• AI\n• Таблицы\n"
+        "🚀 BUSINESS — 45 000 ₽\n• + Расписание\n• + Напоминания\n• + Адаптация\n"
+        "👑 ULTIMATE — 75 000 ₽\n• + Админ\n• + Оплата, CRM\n• + Поддержка и AI\n"
+        "🎁 <b>Акции:</b> -3 000 ₽ за клиента (до 30 000 ₽ скидка) + бонусы за наш тег"
+    )
+    await callback.message.answer(text)
+    await callback.answer()
+
+@router.callback_query(F.data == "use_cases")
+async def cb_usecases(callback: CallbackQuery):
+    await callback.message.answer("📍 Боты для: студий, курсов, мастеров, СТО, онлайн-записи и др. Хочешь кейс? Напиши!")
+    await callback.answer()
+
+@router.callback_query(F.data == "feedback")
+async def cb_feedback(callback: CallbackQuery):
+    await callback.message.answer("🧾 Отзывы: ‘бот окупился за 7 дней’, ‘удобно и просто’, ‘не теряем клиентов’. Хочешь скрины?")
+    await callback.answer()
 
 @router.message()
 async def free_chat(msg: Message):
     memory = sheet_memory.get_all_records()
-    context = next((row for row in memory if str(row.get("id")) == str(msg.from_user.id)), {})
+    context = next((r for r in memory if str(r.get("id")) == str(msg.from_user.id)), {})
     name = context.get("name", "")
     info = f"Имя: {name}, Ниша: {context.get('niche')}, Цель: {context.get('goal')}, Трафик: {context.get('traffic')}, Бюджет: {context.get('budget')}"
 
     prompt = [
-        {"role": "system", "content": (
-            "Ты — Telegram-ассистентка по имени Элиан. Умная, уверенная, вдохновляющая. Общайся по делу, тепло, уважительно.\n"
-            f"Вот что уже известно: {info}"
-        )},
+        {"role": "system", "content": f"Ты — Telegram-ассистентка Элиан. Общайся тёпло, умно, вдохновляюще. Учитывай: {info}"},
         {"role": "user", "content": msg.text}
     ]
-
     try:
-        openai_response = openai.chat.completions.create(
-            model="gpt-4",
-            messages=prompt,
-            temperature=0.88
-        )
-        reply = openai_response.choices[0].message.content
-        sheet_chat.append_row([
-            datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
-            name, str(msg.from_user.id), msg.text
-        ])
+        res = openai.chat.completions.create(model="gpt-4", messages=prompt, temperature=0.85)
+        reply = res.choices[0].message.content
+        sheet_chat.append_row([datetime.now(TZ).strftime("%Y-%m-%d %H:%M"), name, msg.from_user.id, msg.text])
         for k, v in extract_fields_from_text(msg.text).items():
             save_memory(msg.from_user.id, k, v)
         await msg.answer(reply)
     except Exception as e:
-        await msg.answer("⚠️ Ошибка. Уже чиню 🙈")
-        print("chat error:", e)
+        print("GPT error:", e)
+        await msg.answer("⚠️ Ошибка. Попробую снова позже")
 
 def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
@@ -175,9 +186,7 @@ def save_memory(user_id: int, field: str, value: str):
         if str(row.get("id")) == str(user_id):
             sheet_memory.update_cell(idx, field_index, value)
             return
-    new_row = {h: "" for h in headers}
-    new_row["id"] = user_id
-    new_row[field] = value
+    new_row = {h: "" for h in headers}; new_row["id"] = user_id; new_row[field] = value
     values = [new_row.get(h, "") for h in headers]
     sheet_memory.append_row(values)
 
@@ -187,9 +196,9 @@ def extract_fields_from_text(text: str) -> dict:
         "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
         "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
         "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
-        "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
+        "traffic": r"(instagram|инста|сайт|таргет|реклама|трафик)",
         "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
-        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
+        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[\w.-]+@[\w.-]+"
     }
     for key, pattern in patterns.items():
         match = re.search(pattern, text, re.IGNORECASE)
