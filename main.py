@@ -8,7 +8,9 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
-import gspread, openai, pytz
+import gspread, pytz
+from openai import OpenAI
+
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
