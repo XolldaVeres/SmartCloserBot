@@ -10,6 +10,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import gspread, openai, pytz
+from os import listdir
+from os.path import isfile, join
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -47,6 +49,7 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")],
     [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")]
 ])
+
 def save_memory(user_id: int, field: str, value: str):
     headers = sheet_memory.row_values(1)
     if field not in headers:
@@ -88,7 +91,7 @@ async def start_handler(msg: Message, state: FSMContext):
         "Умная, стильная, и очень работящая ассистентка 🤖\n\n"
         "Я обрабатываю заявки, напоминаю клиентам, веду расписание, общаюсь как человек — и не прошу выходных.\n\n"
         "Уже приношу заявки для:\n"
-        "🛋 @SofaMasterBot\n🚘 @DetailingShowroomBot\n🎀 @SmartCloser15Bot\n🎓 @santafe2025_bot\n\n"
+        "🛋 @SofaMasterBot\n🚘 @DetailingShowroomBot\n🎀 @SmartCloser15Bot\n\n"
         "📌 Нажми кнопку ниже и расскажи о себе ✍️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
@@ -111,6 +114,42 @@ async def use_cases_handler(callback: CallbackQuery):
         "• и ещё 50+ направлений 🎯"
     )
     await callback.answer()
+
+@router.callback_query(F.data == "feedback")
+async def feedback_handler(callback: CallbackQuery):
+    files = sorted([f for f in listdir("images/reviews") if isfile(join("images/reviews", f))])
+    album = [InputMediaPhoto(media=FSInputFile(f"images/reviews/{name}")) for name in files]
+    if album:
+        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
+        await callback.message.answer_media_group(media=album)
+    else:
+        await callback.message.answer("Папка с отзывами пуста. Добавь картинки в images/reviews/")
+    await callback.answer()
+@router.callback_query(F.data == "services")
+async def services_handler(callback: CallbackQuery):
+    await callback.message.answer(
+        "👋 <b>Привет!</b>\n"
+        "Если тебе нужен Telegram-бот, который <b>реально работает</b> и <b>сам собирает клиентов</b> — вот 2 живых примера:\n\n"
+        "🛋 <b>@SofaMasterBot</b> — бот для продажи диванов\n"
+        "🚘 <b>@DetailingShowroomBot</b> — бот для авто-детейлинга\n"
+        "🎀 <b>@SmartCloser15Bot</b> — <i>бот-презентация с ассистенткой Элиан</i>\n\n"
+        "Они:\n"
+        "✅ принимают заявки 24/7\n"
+        "✅ сами подбирают время и не допускают пересечений\n"
+        "✅ напоминают клиенту о визите\n"
+        "✅ ведут расписание и чат\n"
+        "✅ записывают всё в таблицу\n"
+        "✅ отвечают на любые вопросы — прямо в чате (AI-ассистент внутри)\n\n"
+        "📌 <i>Решают всё без участия человека — экономят тебе часы и нервы</i>\n\n"
+        "💸 <b>Тарифы:</b>\n"
+        "🔥 <b>STARTER — 30 000 ₽</b>\n• Приём заявок\n• AI-ответы\n• Таблица заявок\n\n"
+        "🚀 <b>BUSINESS — 45 000 ₽</b>\n• Всё из Starter\n• Умное расписание + напоминания\n• Адаптация под нишу\n\n"
+        "👑 <b>ULTIMATE — 75 000 ₽</b>\n• Всё из Business\n• Админ-панель\n• Оплата, CRM, доработка\n\n"
+        "🔥 <b>АКЦИИ:</b>\n• Скидка до 75 000 ₽ первым 3 клиентам\n• –5 000 ₽ за каждого друга (до 10)\n• –3 000 ₽ с тегом в боте\n\n"
+        "💬 Остались вопросы? Напиши ассистентке Элиан — @SmartCloser15Bot"
+    )
+    await callback.answer()
+
 @router.callback_query(F.data == "start_form")
 async def start_form_handler(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
@@ -176,31 +215,6 @@ async def process_contact(msg: Message, state: FSMContext):
     )
     await msg.answer("✨ Готово! Заявка записана — скоро свяжусь. Ты супер 😎")
     await state.clear()
-@router.callback_query(F.data == "services")
-async def services_handler(callback: CallbackQuery):
-    await callback.message.answer(
-        "💼 <b>Готовые Telegram-боты под ключ</b>\n\n"
-        "🔥 <b>STARTER — 30 000 ₽</b>\n"
-        "• Заявки 24/7\n• AI-ответы\n• Таблица заявок\n\n"
-        "🚀 <b>BUSINESS — 45 000 ₽</b>\n"
-        "• Всё из STARTER\n• Расписание, напоминания\n• Под нишу и стиль\n\n"
-        "👑 <b>ULTIMATE — 75 000 ₽</b>\n"
-        "• Всё из BUSINESS\n• Онлайн-оплата, CRM\n• Админка и поддержка\n\n"
-        "💎 150 000 ₽ → <b>от 30 000 ₽</b> — пока доступно\n\n"
-        "🎁 Бонусы: –5к за друга, –3к за тег\n📩 Пиши 👉 @CVmorion"
-    )
-    await callback.answer()
-
-@router.callback_query(F.data == "feedback")
-async def feedback_handler(callback: CallbackQuery):
-    files = sorted(os.listdir("images/reviews"))
-    media = [InputMediaPhoto(FSInputFile(f"images/reviews/{name}")) for name in files if name.endswith((".jpg", ".png"))]
-    if media:
-        await callback.message.answer("🧾 Вот реальные отзывы клиентов:")
-        await callback.message.answer_media_group(media)
-    else:
-        await callback.message.answer("❌ Отзывы временно недоступны.")
-    await callback.answer()
 
 @router.message()
 async def free_chat(msg: Message):
