@@ -171,17 +171,6 @@ def extract_fields_from_text(text: str) -> dict:
         "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
         "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
         "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
-        "traffic": r"(instagram|инста|сайт|таргет|реклама|холод
-def save_chat_message(user_id: int, name: str, text: str):
-    now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
-    sheet_chat.append_row([now, name, str(user_id), text])
-
-def extract_fields_from_text(text: str) -> dict:
-    result = {}
-    patterns = {
-        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
-        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
-        "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
         "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
         "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
         "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
