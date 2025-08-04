@@ -52,6 +52,8 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
 
 def save_memory(user_id: int, field: str, value: str):
     try:
+        if not value or len(value) < 2:
+            return
         headers = sheet_memory.row_values(1)
         if not headers:
             headers = ["id", "name", "niche", "goal", "traffic", "budget", "contact"]
@@ -64,6 +66,8 @@ def save_memory(user_id: int, field: str, value: str):
         records = sheet_memory.get_all_records()
         for idx, row in enumerate(records, start=2):
             if str(row.get("id")) == str(user_id):
+                if field in row and row[field]:
+                    return  # don't overwrite non-empty
                 sheet_memory.update_cell(idx, field_index, value)
                 return
         new_row = {h: "" for h in headers}
@@ -90,12 +94,12 @@ def save_chat_message(user_id: int, name: str, text: str):
 def extract_fields_from_text(text: str) -> dict:
     result = {}
     patterns = {
-        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
-        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
+        "name": r"(меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]{2,})",
+        "niche": r"(я из|у меня|занимаюсь|мы —)\s+([\w\s\-]{3,})",
         "goal": r"(хочу|нужен|ищу).{0,20}(бот|автоматизац)",
         "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
         "budget": r"(до|в районе|около|бюджет)\s*(\d{2,6})",
-        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
+        "contact": r"@\w{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
     }
     for key, pattern in patterns.items():
         match = re.search(pattern, text, re.IGNORECASE)
@@ -108,19 +112,11 @@ async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
     caption = (
         "💎 Привет, солнце 🌞\n\n"
-        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
-        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
-        "Вот 4 живых примера, которые уже приносят заявки:\n\n"
-        "🛋 @SofaMasterBot — студия по продаже диванов\n"
-        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
-        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n"
-        "🎓 @santafe2025_bot — франшиза детского сада\n\n"
-        "📌 Все боты работают сами:\n"
-        "• ведут расписание и память\n"
-        "• отвечают на вопросы\n"
-        "• продают услуги\n"
-        "• напоминают клиенту\n\n"
-        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
+        "Я — Элиан, Telegram-ассистент. Помогу тебе продавать, отвечать клиентам и собирать заявки 24/7.\n\n"
+        "📌 Уже работаю для садиков, студий и автосервисов. Вот примеры:\n"
+        "🛋 @SofaMasterBot\n🚘 @DetailingShowroomBot\n🎀 @SmartCloser15Bot\n🎓 @santafe2025_bot\n\n"
+        "Все боты умеют:\n✔️ Записывать и напоминать\n✔️ Продавать услуги\n✔️ Вести расписание\n\n"
+        "Хочешь такого? Нажми кнопку и расскажи о себе ✍️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
 
@@ -131,17 +127,17 @@ async def free_chat(msg: Message):
         name = memory.get("name", "")
         context = f"Имя: {name}, Ниша: {memory.get('niche')}, Цель: {memory.get('goal')}, Трафик: {memory.get('traffic')}, Бюджет: {memory.get('budget')}"
         prompt = [
-            {"role": "system", "content": "Ты — Telegram-ассистентка по имени Элиан. Общайся как умная, уверенная и харизматичная девушка с лёгким юмором. Не используй 'я рад/рада', 'должен/должна'. Ты тепло поддерживаешь, мотивируешь и аккуратно подталкиваешь к заказу Telegram-бота. Используй информацию о клиенте: " + context},
+            {"role": "system", "content": "Ты — Telegram-ассистентка Элиан. Общайся как умная, уверенная девушка с харизмой. Без штампов. Помогай выбрать Telegram-бота, исходя из данных: " + context},
             {"role": "user", "content": msg.text}
         ]
         save_chat_message(msg.from_user.id, name, msg.text)
         extracted = extract_fields_from_text(msg.text)
         for key, val in extracted.items():
             save_memory(msg.from_user.id, key, val)
-        r = openai.chat.completions.create(model="gpt-4", messages=prompt, temperature=0.8)
+        r = openai.chat.completions.create(model="gpt-4", messages=prompt, temperature=0.85)
         await msg.answer(r.choices[0].message.content)
     except Exception as e:
-        await msg.answer("⚠️ Упс, возникла ошибка. Попробуй позже.")
+        await msg.answer("⚠️ Упс, ошибка. Попробуй позже.")
         print("free_chat error:", e)
 
 async def main():
