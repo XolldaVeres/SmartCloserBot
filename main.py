@@ -41,12 +41,13 @@ class Form(StatesGroup):
     traffic = State()
     budget = State()
     contact = State()
+
 keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="Оставить заявку 💪", callback_data="form")],
-    [InlineKeyboardButton(text="Вопросы", callback_data="faq")],
-    [InlineKeyboardButton(text="Отзывы", callback_data="reviews")],
-    [InlineKeyboardButton(text="Услуги и цены", callback_data="services")],
-    [InlineKeyboardButton(text="Где применяется", callback_data="cases")]
+    [InlineKeyboardButton(text="Вопросы 💬", callback_data="faq")],
+    [InlineKeyboardButton(text="Отзывы 🗓", callback_data="reviews")],
+    [InlineKeyboardButton(text="Услуги и цены 💸", callback_data="services")],
+    [InlineKeyboardButton(text="Где применяется 📍", callback_data="cases")]
 ])
 
 def save_memory(user_id: int, field: str, value: str):
@@ -83,6 +84,67 @@ def get_memory(user_id: int):
 def save_chat_message(user_id: int, name: str, text: str):
     now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
     sheet_chat.append_row([now, name, str(user_id), text])
+
+@router.callback_query(F.data == "form")
+async def start_form(call: CallbackQuery, state: FSMContext):
+    await state.set_state(Form.name)
+    await call.message.answer("Как тебя зовут? 😊")
+
+@router.message(Form.name)
+async def form_name(msg: Message, state: FSMContext):
+    await state.update_data(name=msg.text)
+    save_memory(msg.from_user.id, "name", msg.text)
+    await state.set_state(Form.niche)
+    await msg.answer("Какая у тебя ниша? 🏧")
+
+@router.message(Form.niche)
+async def form_niche(msg: Message, state: FSMContext):
+    await state.update_data(niche=msg.text)
+    save_memory(msg.from_user.id, "niche", msg.text)
+    await state.set_state(Form.goal)
+    await msg.answer("Какая цель у тебя сейчас? 🎯")
+
+@router.message(Form.goal)
+async def form_goal(msg: Message, state: FSMContext):
+    await state.update_data(goal=msg.text)
+    save_memory(msg.from_user.id, "goal", msg.text)
+    await state.set_state(Form.traffic)
+    await msg.answer("Какой у тебя сейчас трафик? 📊")
+
+@router.message(Form.traffic)
+async def form_traffic(msg: Message, state: FSMContext):
+    await state.update_data(traffic=msg.text)
+    save_memory(msg.from_user.id, "traffic", msg.text)
+    await state.set_state(Form.budget)
+    await msg.answer("Какой бюджет планируешь? 💰")
+
+@router.message(Form.budget)
+async def form_budget(msg: Message, state: FSMContext):
+    await state.update_data(budget=msg.text)
+    save_memory(msg.from_user.id, "budget", msg.text)
+    await state.set_state(Form.contact)
+    await msg.answer("Оставь контакт для связи 📱")
+
+@router.message(Form.contact)
+async def form_contact(msg: Message, state: FSMContext):
+    data = await state.get_data()
+    data["contact"] = msg.text
+    save_memory(msg.from_user.id, "contact", msg.text)
+    await state.clear()
+    sheet_app.append_row([
+        datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
+        msg.from_user.full_name,
+        msg.from_user.id,
+        data.get("name"),
+        data.get("niche"),
+        data.get("goal"),
+        data.get("traffic"),
+        data.get("budget"),
+        data.get("contact")
+    ])
+    await msg.answer("✅ Заявка отправлена! Я скоро с тобой свяжусь.")
+    await bot.send_message(OWNER_ID, f"🔥 Новая заявка от {msg.from_user.full_name} ({msg.from_user.id})\nНиша: {data.get('niche')}\nЦель: {data.get('goal')}\nБюджет: {data.get('budget')}")
+
 @router.message()
 async def handle_chat(msg: Message):
     try:
@@ -102,22 +164,68 @@ async def handle_chat(msg: Message):
 
 @router.callback_query(F.data == "faq")
 async def faq_handler(call: CallbackQuery):
-    await call.message.answer("💬 Есть вопросы? Задавай прямо здесь — я на связи 24/7!")
+    await call.message.answer("💬 Есть вопросы? Напиши ассистентке — она на связи 24/7!")
 
 @router.callback_query(F.data == "services")
 async def services_handler(call: CallbackQuery):
-    await call.message.answer(
-        "<b>Тарифы:</b>\n\n"
-        "🔥 STARTER — 30 000 ₽\n• Заявки\n• AI-ответы\n• Таблица\n\n"
-        "🚀 BUSINESS — 45 000 ₽\n• Всё из Starter\n• Расписание + напоминания\n• Под нишу\n\n"
-        "👑 ULTIMATE — 75 000 ₽\n• Всё из Business\n• Админка, CRM, Оплаты\n• Кастом AI, поддержка\n\n"
-        "🔥 Первым 3 — от 10-20к по договорённости\n"
-        "Пиши @CVmorion"
-    )
+    await call.message.answer("""
+👋 <b>Привет!</b>
+Если тебе нужен Telegram-бот, который <b>реально работает</b> и <b>сам собирает клиентов</b> — вот 2 живых примера:
+
+🛌 <b>@SofaMasterBot</b> — бот для продажи диванов
+🚘 <b>@DetailingShowroomBot</b> — бот для авто-детейлинга
+🎀 <b>@SmartCloser15Bot</b> — <i>бот-презентация с ассистенткой Элиан</i> — ответит на любые вопросы
+
+Они:
+✅ принимают заявки 24/7
+✅ сами подбирают время и не допускают пересечений
+✅ напоминают клиенту о визите
+✅ ведут расписание и чат
+✅ записывают всё в таблицу
+✅ отвечают на любые вопросы — прямо в чате (AI-ассистент внутри)
+
+🔹 <b>Идеальны для:</b>
+Репетиторов, мастеров, студий, СТО, клиник, онлайн-записи — адаптируем под любую нишу
+
+💸 <b>Тарифы:</b>
+
+🔥 <b>STARTER — 30 000 ₽</b>
+• Приём заявок
+• AI-ответы
+• Таблица заявок
+
+🚀 <b>BUSINESS — 45 000 ₽</b>
+• Всё из Starter
+• Умное расписание + напоминания
+• Адаптация под нишу
+
+👑 <b>ULTIMATE — 75 000 ₽</b>
+• Всё из Business
+• Админ-панель
+• Подключение оплаты, CRM, кастомного AI
+• Поддержка, автоматизация, доработка под бизнес
+
+🔥 <b>АКЦИИ:</b>
+• <b>Скидка до 75 000 ₽</b> первым 3 клиентам
+• <b>–5 000 ₽</b> за каждого приведённого друга (до 10 человек)
+• <b>–30 000 ₽</b> за 10 рекомендаций
+• <b>–3 000 ₽</b>, если оставим наш тег внутри бота
+
+🧠 <b>Сделаем под ключ. Без суеты. Без шаблонов. Без боли.</b>
+Ты отдыхаешь — <b>бот продаёт, записывает, напоминает</b>
+
+💬 <b>Остались вопросы?</b>
+Напиши ассистентке Элиан — <b>@SmartCloser15Bot</b>
+Она всё покажет и подберёт лучший вариант.
+
+🔥 <b>Хочешь такой же?</b>
+Не думай долго — напиши прямо сейчас: <b>@CVmorion</b>
+📌 <i>Пока место по акции ещё свободно...</i>
+""")
 
 @router.callback_query(F.data == "cases")
 async def cases_handler(call: CallbackQuery):
-    await call.message.answer("📍Подходит для: мастеров, клиник, студий, репетиторов, авто и др.")
+    await call.message.answer("📍Подходит для: мастеров, клиник, студий, репетиторов, авто, онлайн-записи и др. — адаптируем под твою нишу!")
 
 @router.callback_query(F.data == "reviews")
 async def reviews_handler(call: CallbackQuery):
