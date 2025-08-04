@@ -41,6 +41,7 @@ class Form(StatesGroup):
     traffic = State()
     budget = State()
     contact = State()
+
 keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="Оставить заявку 💪", callback_data="form")],
     [InlineKeyboardButton(text="Вопросы", callback_data="faq")],
@@ -48,7 +49,6 @@ keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="Где применяется", callback_data="cases")]
 ])
-
 @router.message(Command("start"))
 async def start_handler(msg: Message):
     photo = FSInputFile("images/photo2.jpg")
@@ -86,12 +86,12 @@ async def get_niche(message: Message, state: FSMContext):
     await state.update_data(niche=message.text)
     await message.answer("Какую цель хочешь достичь? 🚀")
     await state.set_state(Form.goal)
+
 @router.message(Form.goal)
 async def get_goal(message: Message, state: FSMContext):
     await state.update_data(goal=message.text)
     await message.answer("Откуда идет трафик? (сайт, Instagram и т.п.) 🌐")
     await state.set_state(Form.traffic)
-
 @router.message(Form.traffic)
 async def get_traffic(message: Message, state: FSMContext):
     await state.update_data(traffic=message.text)
@@ -108,7 +108,6 @@ async def get_budget(message: Message, state: FSMContext):
 async def get_contact(message: Message, state: FSMContext):
     data = await state.update_data(contact=message.text)
     data = await state.get_data()
-
     now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
     row = [now, data['name'], data['niche'], data['goal'], data['traffic'], data['budget'], data['contact']]
     sheet_app.append_row(row)
