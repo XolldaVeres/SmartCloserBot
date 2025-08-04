@@ -112,13 +112,78 @@ async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg")
     caption = (
         "💎 Привет, солнце 🌞\n\n"
-        "Я — Элиан, Telegram-ассистент. Помогу тебе продавать, отвечать клиентам и собирать заявки 24/7.\n\n"
-        "📌 Уже работаю для садиков, студий и автосервисов. Вот примеры:\n"
-        "🛋 @SofaMasterBot\n🚘 @DetailingShowroomBot\n🎀 @SmartCloser15Bot\n🎓 @santafe2025_bot\n\n"
-        "Все боты умеют:\n✔️ Записывать и напоминать\n✔️ Продавать услуги\n✔️ Вести расписание\n\n"
-        "Хочешь такого? Нажми кнопку и расскажи о себе ✍️"
+        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
+        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и даже строят доверие.\n\n"
+        "Вот 4 живых примера, которые уже приносят заявки:\n\n"
+        "🛋 @SofaMasterBot — студия по продаже диванов\n"
+        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
+        "🎀 @SmartCloser15Bot — я сама, презентационный бот\n"
+        "🎓 @santafe2025_bot — франшиза детского сада\n\n"
+        "📌 Все боты работают сами:\n"
+        "• ведут расписание и память\n"
+        "• отвечают на вопросы\n"
+        "• продают услуги\n"
+        "• напоминают клиенту\n\n"
+        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
+
+@router.callback_query(F.data == "start_form")
+async def start_form(call: CallbackQuery, state: FSMContext):
+    await call.message.answer("Как тебя зовут? 😊")
+    await state.set_state(Form.name)
+
+@router.message(Form.name)
+async def form_name(msg: Message, state: FSMContext):
+    await state.update_data(name=msg.text)
+    save_memory(msg.from_user.id, "name", msg.text)
+    await msg.answer("Чем занимаешься или в какой нише работаешь? 🧩")
+    await state.set_state(Form.niche)
+
+@router.message(Form.niche)
+async def form_niche(msg: Message, state: FSMContext):
+    await state.update_data(niche=msg.text)
+    save_memory(msg.from_user.id, "niche", msg.text)
+    await msg.answer("Какую цель хочешь достичь? 🚀")
+    await state.set_state(Form.goal)
+
+@router.message(Form.goal)
+async def form_goal(msg: Message, state: FSMContext):
+    await state.update_data(goal=msg.text)
+    save_memory(msg.from_user.id, "goal", msg.text)
+    await msg.answer("Откуда идет трафик? (сайт, Instagram и т.п.) 🌐")
+    await state.set_state(Form.traffic)
+
+@router.message(Form.traffic)
+async def form_traffic(msg: Message, state: FSMContext):
+    await state.update_data(traffic=msg.text)
+    save_memory(msg.from_user.id, "traffic", msg.text)
+    await msg.answer("Какой у тебя примерный бюджет? 💰")
+    await state.set_state(Form.budget)
+
+@router.message(Form.budget)
+async def form_budget(msg: Message, state: FSMContext):
+    await state.update_data(budget=msg.text)
+    save_memory(msg.from_user.id, "budget", msg.text)
+    await msg.answer("Оставь контакт для связи (телефон, @username или email) 📲")
+    await state.set_state(Form.contact)
+
+@router.message(Form.contact)
+async def form_contact(msg: Message, state: FSMContext):
+    await state.update_data(contact=msg.text)
+    save_memory(msg.from_user.id, "contact", msg.text)
+    data = await state.get_data()
+    sheet_app.append_row([
+        str(msg.from_user.id),
+        data.get("name", ""),
+        data.get("niche", ""),
+        data.get("goal", ""),
+        data.get("traffic", ""),
+        data.get("budget", ""),
+        data.get("contact", "")
+    ])
+    await msg.answer("Спасибо! Я записала заявку. Скоро свяжемся ✨")
+    await state.clear()
 
 @router.message()
 async def free_chat(msg: Message):
