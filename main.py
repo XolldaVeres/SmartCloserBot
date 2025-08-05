@@ -1,4 +1,3 @@
-
 import os, json, asyncio, re, logging
 from datetime import datetime
 from dotenv import load_dotenv
@@ -50,7 +49,57 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
+import os, json, asyncio, re, logging
+from datetime import datetime
+from dotenv import load_dotenv
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.enums import ParseMode
+from aiogram.types import Message, FSInputFile, CallbackQuery, InputMediaPhoto, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.filters import Command
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.client.default import DefaultBotProperties
+import gspread, openai, pytz
 
+load_dotenv()
+TOKEN = os.getenv("TOKEN")
+OWNER_ID = int(os.getenv("OWNER_ID"))
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+GOOGLE_SHEET_URL = os.getenv("GOOGLE_SHEET_URL")
+CREDENTIALS_JSON = json.loads(os.getenv("CREDENTIALS_JSON"))
+
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher(storage=MemoryStorage())
+router = Router()
+dp.include_router(router)
+
+openai.api_key = OPENAI_API_KEY
+client = gspread.service_account_from_dict(CREDENTIALS_JSON)
+sheet = client.open_by_url(GOOGLE_SHEET_URL)
+sheet_app = sheet.worksheet("Заявки")
+sheet_memory = sheet.worksheet("Память")
+sheet_schedule = sheet.worksheet("Расписание")
+sheet_chat = sheet.worksheet("Чат")
+
+TZ = pytz.timezone("Asia/Vladivostok")
+logging.basicConfig(level=logging.INFO)
+
+class Form(StatesGroup):
+    name = State()
+    niche = State()
+    goal = State()
+    traffic = State()
+    budget = State()
+    contact = State()
+
+main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="✍️ Оставить заявку", callback_data="start_form")],
+    [InlineKeyboardButton(text="❓ Вопросы", callback_data="faq")],
+    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
+    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
+    [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
+])
 def save_memory(user_id: int, field: str, value: str):
     try:
         headers = sheet_memory.row_values(1)
@@ -91,7 +140,6 @@ def save_chat_message(user_id: int, name: str, role: str, text: str):
     except Exception as e:
         logging.error("save_chat_message error: %s", e)
 
-
 def get_dialog_history(user_id: int, limit=5):
     history = []
     try:
@@ -119,7 +167,6 @@ async def reset_all_handler(msg: Message, state: FSMContext):
     except Exception as e:
         logging.error("reset_all error: %s", e)
         await msg.answer("⚠️ Не удалось очистить память. Попробуй позже.")
-
 @router.message(Command("reset"))
 async def reset_handler(msg: Message, state: FSMContext):
     await state.clear()
