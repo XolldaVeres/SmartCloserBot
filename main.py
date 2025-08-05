@@ -49,57 +49,6 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
-import os, json, asyncio, re, logging
-from datetime import datetime
-from dotenv import load_dotenv
-from aiogram import Bot, Dispatcher, F, Router
-from aiogram.enums import ParseMode
-from aiogram.types import Message, FSInputFile, CallbackQuery, InputMediaPhoto, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.filters import Command
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.client.default import DefaultBotProperties
-import gspread, openai, pytz
-
-load_dotenv()
-TOKEN = os.getenv("TOKEN")
-OWNER_ID = int(os.getenv("OWNER_ID"))
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-GOOGLE_SHEET_URL = os.getenv("GOOGLE_SHEET_URL")
-CREDENTIALS_JSON = json.loads(os.getenv("CREDENTIALS_JSON"))
-
-bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-dp = Dispatcher(storage=MemoryStorage())
-router = Router()
-dp.include_router(router)
-
-openai.api_key = OPENAI_API_KEY
-client = gspread.service_account_from_dict(CREDENTIALS_JSON)
-sheet = client.open_by_url(GOOGLE_SHEET_URL)
-sheet_app = sheet.worksheet("Заявки")
-sheet_memory = sheet.worksheet("Память")
-sheet_schedule = sheet.worksheet("Расписание")
-sheet_chat = sheet.worksheet("Чат")
-
-TZ = pytz.timezone("Asia/Vladivostok")
-logging.basicConfig(level=logging.INFO)
-
-class Form(StatesGroup):
-    name = State()
-    niche = State()
-    goal = State()
-    traffic = State()
-    budget = State()
-    contact = State()
-
-main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text="✍️ Оставить заявку", callback_data="start_form")],
-    [InlineKeyboardButton(text="❓ Вопросы", callback_data="faq")],
-    [InlineKeyboardButton(text="🧾 Отзывы", callback_data="feedback")],
-    [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
-    [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
-])
 def save_memory(user_id: int, field: str, value: str):
     try:
         headers = sheet_memory.row_values(1)
@@ -153,7 +102,6 @@ def get_dialog_history(user_id: int, limit=5):
     except Exception as e:
         logging.error("get_dialog_history error: %s", e)
     return history
-
 @router.message(Command("resetall"))
 async def reset_all_handler(msg: Message, state: FSMContext):
     await state.clear()
@@ -167,10 +115,6 @@ async def reset_all_handler(msg: Message, state: FSMContext):
     except Exception as e:
         logging.error("reset_all error: %s", e)
         await msg.answer("⚠️ Не удалось очистить память. Попробуй позже.")
-@router.message(Command("reset"))
-async def reset_handler(msg: Message, state: FSMContext):
-    await state.clear()
-    await msg.answer("🔄 Я всё забыла. Можем начать сначала!")
 
 @router.callback_query(F.data == "start_form")
 async def callback_start_form(call: CallbackQuery, state: FSMContext):
@@ -181,7 +125,7 @@ async def callback_start_form(call: CallbackQuery, state: FSMContext):
 async def form_name(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text)
     save_memory(msg.from_user.id, "name", msg.text)
-    await msg.answer("🧩 В какой нише работаешь? (Например: детский сад, салоны, курсы — мы адаптируем под твою сферу)")
+    await msg.answer("🧩 В какой нише работаешь?\n\n(Например: салон, курсы, студия — чтобы адаптировать бота)")
     await state.set_state(Form.niche)
 
 @router.message(Form.niche)
@@ -211,7 +155,6 @@ async def form_budget(msg: Message, state: FSMContext):
     save_memory(msg.from_user.id, "budget", msg.text)
     await msg.answer("📞 Оставь контакт: телефон, @юзер или почта")
     await state.set_state(Form.contact)
-
 @router.message(Form.contact)
 async def form_contact(msg: Message, state: FSMContext):
     save_memory(msg.from_user.id, "contact", msg.text)
@@ -222,6 +165,30 @@ async def form_contact(msg: Message, state: FSMContext):
     sheet_app.append_row(row)
     await msg.answer("✅ Спасибо! Заявка сохранена. Я скоро свяжусь с тобой 🙌")
     await state.clear()
+
+@router.message()
+async def free_chat(msg: Message, state: FSMContext):
+    try:
+        memory = get_memory(msg.from_user.id)
+        name = memory.get("name", msg.from_user.first_name)
+        extracted = extract_fields_from_text(msg.text)
+        for key, val in extracted.items():
+            save_memory(msg.from_user.id, key, val)
+        save_chat_message(msg.from_user.id, name, "user", msg.text)
+        history = get_dialog_history(msg.from_user.id)
+        system = {
+            "role": "system",
+            "content": f"Ты — Telegram-ассистентка Элиан. Общайся легко, помни прошлое, строй диалог. Веди к заявке или передай на @CVmorion, если клиент готов."
+        }
+        messages = [system] + history + [{"role": "user", "content": msg.text}]
+        r = openai.chat.completions.create(model="gpt-4", messages=messages, temperature=0.8)
+        reply = r.choices[0].message.content.strip()
+        save_chat_message(msg.from_user.id, name, "assistant", reply)
+        await msg.answer(reply)
+    except Exception as e:
+        await msg.answer("⚠️ Упс, что-то пошло не так.")
+        logging.error("free_chat error: %s", e)
+
 def extract_fields_from_text(text: str) -> dict:
     result = {}
     patterns = {
