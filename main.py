@@ -1,5 +1,5 @@
 import os, json, asyncio, re, logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
@@ -14,10 +14,14 @@ import dateparser
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
-OWNER_ID = int(os.getenv("OWNER_ID"))
+OWNER_ID = int(os.getenv("OWNER_ID") or 0)
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 GOOGLE_SHEET_URL = os.getenv("GOOGLE_SHEET_URL")
-CREDENTIALS_JSON = json.loads(os.getenv("CREDENTIALS_JSON"))
+CREDENTIALS_JSON = os.getenv("CREDENTIALS_JSON")
+
+if not all([TOKEN, OWNER_ID, OPENAI_API_KEY, GOOGLE_SHEET_URL, CREDENTIALS_JSON]):
+    logging.error("Missing required .env variables")
+    raise ValueError("Please set TOKEN, OWNER_ID, OPENAI_API_KEY, GOOGLE_SHEET_URL, CREDENTIALS_JSON in .env")
 
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
@@ -25,7 +29,7 @@ router = Router()
 dp.include_router(router)
 
 openai.api_key = OPENAI_API_KEY
-client = gspread.service_account_from_dict(CREDENTIALS_JSON)
+client = gspread.service_account_from_dict(json.loads(CREDENTIALS_JSON))
 sheet = client.open_by_url(GOOGLE_SHEET_URL)
 sheet_app = sheet.worksheet("Заявки")
 sheet_memory = sheet.worksheet("Память")
@@ -33,7 +37,7 @@ sheet_schedule = sheet.worksheet("Расписание")
 sheet_chat = sheet.worksheet("Чат")
 
 TZ = pytz.timezone("Asia/Vladivostok")
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 class Form(StatesGroup):
     name = State()
@@ -62,17 +66,15 @@ def save_memory(user_id: int, field: str, value: str):
         if field not in headers:
             headers.append(field)
             sheet_memory.update("A1", [headers])
-        field_index = headers.index(field) + 1
         records = sheet_memory.get_all_records()
         for idx, row in enumerate(records, start=2):
             if str(row.get("id")) == str(user_id):
-                sheet_memory.update_cell(idx, field_index, value)
+                sheet_memory.update_cell(idx, headers.index(field)+1, value)
                 return
         new_row = {h: "" for h in headers}
         new_row["id"] = user_id
         new_row[field] = value
-        values = [new_row.get(h, "") for h in headers]
-        sheet_memory.append_row(values)
+        sheet_memory.append_row([new_row.get(h, "") for h in headers])
     except Exception as e:
         logging.error("save_memory error: %s", e)
 
@@ -81,8 +83,8 @@ def get_memory(user_id: int):
         for row in sheet_memory.get_all_records():
             if str(row.get("id")) == str(user_id):
                 return row
-    except:
-        return {}
+    except Exception as e:
+        logging.error("get_memory error: %s", e)
     return {}
 
 def save_chat_message(user_id: int, name: str, role: str, text: str):
@@ -97,9 +99,8 @@ def get_dialog_history(user_id: int, limit=15):
     try:
         rows = sheet_chat.get_all_values()[1:]
         user_rows = [r for r in rows if r[2] == str(user_id)]
-        for row in user_rows[-limit * 2:]:
-            role = row[3]
-            text = row[4]
+        for row in user_rows[-limit*2:]:
+            role = row[3]; text = row[4]
             if role in ("user", "assistant"):
                 history.append({"role": role, "content": text})
     except Exception as e:
@@ -107,8 +108,15 @@ def get_dialog_history(user_id: int, limit=15):
     return history
 
 def parse_date(text: str):
-    date = dateparser.parse(text, settings={"TIMEZONE": "Asia/Vladivostok", "TO_TIMEZONE": "Asia/Vladivostok", "PREFER_DATES_FROM": "future"})
-    return date
+    try:
+        return dateparser.parse(
+            text,
+            settings={"TIMEZONE": "Asia/Vladivostok", "TO_TIMEZONE": "Asia/Vladivostok", "PREFER_DATES_FROM": "future"}
+        )
+    except Exception as e:
+        logging.error("parse_date error: %s", e)
+        return None
+
 def check_booking_limit(date: datetime):
     try:
         records = sheet_schedule.get_all_records()
@@ -127,26 +135,7 @@ def add_booking(user_id: int, full_name: str, booking_date: datetime):
         logging.error("add_booking error: %s", e)
 
 def format_date_human(d: datetime):
-    return d.strftime("%d.%m.%Y (%A)").replace("Monday", "Пн").replace("Tuesday", "Вт").replace("Wednesday", "Ср").replace("Thursday", "Чт").replace("Friday", "Пт").replace("Saturday", "Сб").replace("Sunday", "Вс")
-
-@router.callback_query(F.data == "start_booking")
-async def start_booking(call: CallbackQuery, state: FSMContext):
-    await call.message.answer("📅 Когда тебе удобно записаться? (Напиши дату или фразу: \"завтра\", \"в пятницу\", \"через неделю\")")
-    await state.set_state(Form.booking)
-
-@router.message(Form.booking)
-async def booking_step(msg: Message, state: FSMContext):
-    date = parse_date(msg.text)
-    if not date:
-        await msg.answer("⚠️ Я не понял дату. Попробуй в формате: «завтра», «5 сентября», «через неделю»")
-        return
-    if not check_booking_limit(date):
-        await msg.answer("⛔ На этот день уже нет свободных мест. Попробуй выбрать другой день 🗓")
-        return
-    add_booking(msg.from_user.id, msg.from_user.full_name, date)
-    save_memory(msg.from_user.id, "booking", date.strftime("%Y-%m-%d"))
-    await msg.answer(f"✅ Ты успешно записан на {format_date_human(date)} 🙌")
-    await state.clear()
+    return d.strftime("%d.%m.%Y (%A)").replace("Monday","Пн").replace("Tuesday","Вт").replace("Wednesday","Ср").replace("Thursday","Чт").replace("Friday","Пт").replace("Saturday","Сб").replace("Sunday","Вс")
 @router.callback_query(F.data == "start_form")
 async def callback_start_form(call: CallbackQuery, state: FSMContext):
     await call.message.answer("👋 Как тебя зовут? (например: Я Геннадий)")
@@ -177,7 +166,7 @@ async def form_goal(msg: Message, state: FSMContext):
 async def form_traffic(msg: Message, state: FSMContext):
     await state.update_data(traffic=msg.text)
     save_memory(msg.from_user.id, "traffic", msg.text)
-    await msg.answer("💰 Какой примерный бюджет? (от 10 000 ₽, по договорённости, напиши в цифрах или словами)")
+    await msg.answer("💰 Какой примерный бюджет? (от 10 000 ₽, по договорённости)")
     await state.set_state(Form.budget)
 
 @router.message(Form.budget)
@@ -186,6 +175,7 @@ async def form_budget(msg: Message, state: FSMContext):
     save_memory(msg.from_user.id, "budget", msg.text)
     await msg.answer("📞 Оставь контакт — @юзер, телефон или почта")
     await state.set_state(Form.contact)
+
 @router.message(Form.contact)
 async def form_contact(msg: Message, state: FSMContext):
     data = await state.get_data()
@@ -213,6 +203,25 @@ async def form_contact(msg: Message, state: FSMContext):
     await bot.send_message(OWNER_ID, text)
     await msg.answer("✅ Спасибо! Заявка сохранена. Я скоро свяжусь с тобой 🙌")
     await state.clear()
+
+@router.callback_query(F.data == "start_booking")
+async def start_booking(call: CallbackQuery, state: FSMContext):
+    await call.message.answer("📅 Когда тебе удобно записаться? (Напиши дату: «завтра», «в пятницу», «через неделю»)")
+    await state.set_state(Form.booking)
+
+@router.message(Form.booking)
+async def booking_step(msg: Message, state: FSMContext):
+    date = parse_date(msg.text)
+    if not date:
+        await msg.answer("⚠️ Не понял дату. Попробуй: «завтра», «5 сентября», «через неделю»")
+        return
+    if not check_booking_limit(date):
+        await msg.answer("⛔ Нет свободных мест на этот день. Попробуй другой.")
+        return
+    add_booking(msg.from_user.id, msg.from_user.full_name, date)
+    save_memory(msg.from_user.id, "booking", date.strftime("%Y-%m-%d"))
+    await msg.answer(f"✅ Записан на {format_date_human(date)} 🙌")
+    await state.clear()
 @router.message(Command("apply"))
 async def apply_shortcut(msg: Message, state: FSMContext):
     await callback_start_form(CallbackQuery(id="0", from_user=msg.from_user, message=msg), state)
@@ -228,6 +237,82 @@ async def debug_handler(msg: Message, state: FSMContext):
     session = await state.get_data()
     await msg.answer(f"🧠 Память:\n{memory}\n\n📦 Сессия:\n{session}")
 
+@router.callback_query(F.data == "faq")
+async def faq_handler(call: CallbackQuery, state: FSMContext):
+    await state.update_data(faq=True)
+    await call.message.answer(
+        "❓ Частые вопросы:\n"
+        "1️⃣ Что такое Telegram-бот и зачем он?\n"
+        "2️⃣ Как он отвечает сам?\n"
+        "3️⃣ Где хранятся заявки?\n"
+        "4️⃣ А если клиент забудет про запись?\n"
+        "5️⃣ Что если у меня маленький бюджет?\n"
+        "6️⃣ Что нужно, чтобы начать?\n"
+        "7️⃣ А он точно сработает?\n"
+        "👉 Напиши цифру (1–7) или 'выход', чтобы вернуться."
+    )
+
+@router.message(F.text.regexp(r"^[1-7]$"))
+async def faq_response(msg: Message, state: FSMContext):
+    answers = {
+        "1": "🧠 Telegram-бот — это умный помощник, который собирает клиентов, показывает услуги, записывает и напоминает.",
+        "2": "🤖 Мы подключаем OpenAI — бот общается с клиентом, как человек. Он не просто отвечает — он ведёт разговор.",
+        "3": "📊 Все данные уходят в Google Таблицы. У тебя всегда есть список клиентов под рукой.",
+        "4": "🔔 Бот сам напоминает за 1–2 часа до визита. Никто не забудет.",
+        "5": "📉 Напиши — подберём решение от 10 000 ₽. Начать можно даже с мини-бота.",
+        "6": "🧩 Нужно просто описать свою нишу, задачу и бюджет. Остальное мы сделаем.",
+        "7": "✅ Да. У нас десятки кейсов. Люди получают заявки уже с первого дня.",
+    }
+    await msg.answer(answers[msg.text])
+
+@router.message(F.text.lower() == "выход")
+async def faq_exit(msg: Message, state: FSMContext):
+    await state.clear()
+    await msg.answer("📲 Главное меню", reply_markup=main_keyboard)
+
+@router.callback_query(F.data == "services")
+async def services(call: CallbackQuery):
+    text = (
+        "💼 <b>Telegram-боты под ключ</b>\n\n"
+        "🔹 <b>LITE — от 10 000 ₽</b>\n"
+        "Простой бот для сбора заявок прямо в Telegram. Всё сохраняется в таблицу.\n\n"
+        "🔹 <b>STARTER — 20 000 ₽</b>\n"
+        "Бот с AI-ответами, памятью, сбором контактов. Сам отвечает на вопросы.\n\n"
+        "🔹 <b>BUSINESS — 30 000 ₽</b>\n"
+        "Добавим расписание, напоминания, полную автоматизацию записи.\n\n"
+        "🔹 <b>PRO — 50 000 ₽</b>\n"
+        "Подключение CRM, адаптация под нишу, админ-панель, кастомные функции.\n\n"
+        "🔹 <b>ULTIMATE — 70 000 ₽</b>\n"
+        "Всё включено. Как сотрудник: продаёт, отвечает, записывает, напоминает.\n\n"
+        "📉 Бюджет меньше? Напиши — подберём решение лично.\n"
+        "💬 По всем вопросам: <b>@CVmorion</b>"
+    )
+    await call.message.answer(text)
+
+@router.callback_query(F.data == "use_cases")
+async def use_cases(call: CallbackQuery):
+    await call.message.answer(
+        "📍 Где применим бот?\n\n"
+        "• Репетиторы и коучи\n"
+        "• Парикмахеры и салоны красоты\n"
+        "• Автосервисы и детейлинг\n"
+        "• Онлайн-запись на приём\n"
+        "• Курсы, школы, студии\n\n"
+        "✨ Любая ниша, где есть клиенты — бот справится лучше человека."
+    )
+
+@router.callback_query(F.data == "feedback")
+async def feedback_handler(call: CallbackQuery):
+    try:
+        media = [
+            FSInputFile(f"images/reviews/phot{i}.jpg") for i in range(1, 7)
+        ]
+        await bot.send_media_group(call.from_user.id, [InputMediaPhoto(media=f) for f in media])
+        await call.message.answer("📸 Вот реальные отзывы наших клиентов 💬")
+    except Exception as e:
+        await call.message.answer("⚠️ Не удалось загрузить отзывы.")
+        logging.error("feedback error: %s", e)
+
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
@@ -239,6 +324,7 @@ async def start_handler(msg: Message, state: FSMContext):
         "Нажми кнопку ниже и расскажи о себе ⤵️"
     )
     await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
+
 @router.message()
 async def free_chat(msg: Message, state: FSMContext):
     try:
