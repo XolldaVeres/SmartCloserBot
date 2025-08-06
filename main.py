@@ -20,8 +20,7 @@ GOOGLE_SHEET_URL = os.getenv("GOOGLE_SHEET_URL")
 CREDENTIALS_JSON = os.getenv("CREDENTIALS_JSON")
 
 if not all([TOKEN, OWNER_ID, OPENAI_API_KEY, GOOGLE_SHEET_URL, CREDENTIALS_JSON]):
-    logging.error("Missing required .env variables")
-    raise ValueError("Please set all required env vars")
+    raise ValueError("Missing required .env variables")
 
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
@@ -32,6 +31,7 @@ openai.api_key = OPENAI_API_KEY
 client = gspread.service_account_from_dict(json.loads(CREDENTIALS_JSON))
 sheet = client.open_by_url(GOOGLE_SHEET_URL)
 sheet_data = sheet.worksheet("Общая")
+sheet_chat = sheet.worksheet("Чат")
 
 TZ = pytz.timezone("Asia/Vladivostok")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -55,16 +55,16 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
-def get_all_records():
+def get_all_records(sheet):
     try:
-        return sheet_data.get_all_records()
+        return sheet.get_all_records()
     except Exception as e:
         logging.error("get_all_records error: %s", e)
         return []
 
 def update_user_data(user_id: int, updates: dict):
     try:
-        records = get_all_records()
+        records = get_all_records(sheet_data)
         headers = sheet_data.row_values(1)
         found = False
         for idx, row in enumerate(records, start=2):
@@ -92,9 +92,26 @@ def update_user_data(user_id: int, updates: dict):
     except Exception as e:
         logging.error("update_user_data error: %s", e)
 
+def save_chat_message(user_id: int, name: str, role: str, text: str):
+    try:
+        now = datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
+        sheet_chat.append_row([now, name, str(user_id), role, text])
+    except Exception as e:
+        logging.error("save_chat_message error: %s", e)
+
+def get_chat_history(user_id: int, limit=20):
+    try:
+        rows = sheet_chat.get_all_values()[1:]
+        user_rows = [r for r in rows if r[2] == str(user_id)]
+        history = [{"role": r[3], "content": r[4]} for r in user_rows[-limit*2:] if r[3] in ("user", "assistant")]
+        return history
+    except Exception as e:
+        logging.error("get_chat_history error: %s", e)
+        return []
+
 def get_user_record(user_id: int):
     try:
-        records = get_all_records()
+        records = get_all_records(sheet_data)
         for row in records:
             if str(row.get("id")) == str(user_id):
                 return row
@@ -114,7 +131,7 @@ def parse_date(text: str):
 
 def count_bookings_on_date(date: datetime):
     try:
-        records = get_all_records()
+        records = get_all_records(sheet_data)
         date_str = date.strftime("%Y-%m-%d")
         return sum(1 for r in records if r.get("booking_date") == date_str)
     except Exception as e:
@@ -167,7 +184,8 @@ async def form_budget(msg: Message, state: FSMContext):
 async def form_contact(msg: Message, state: FSMContext):
     update_user_data(msg.from_user.id, {
         "contact": msg.text,
-        "full_name": msg.from_user.full_name
+        "full_name": msg.from_user.full_name,
+        "has_applied": "TRUE"
     })
     record = get_user_record(msg.from_user.id)
     text = (
@@ -188,7 +206,11 @@ async def form_contact(msg: Message, state: FSMContext):
 
 @router.callback_query(F.data == "start_booking")
 async def start_booking(call: CallbackQuery, state: FSMContext):
-    await call.message.answer("📅 Когда тебе удобно записаться? (Напиши: «завтра», «через неделю», «5 сентября»)")
+    await call.message.answer(
+        "📅 Я могу записать тебя на консультацию.\n\n"
+        "Напиши удобную дату — например:\n"
+        "«завтра», «через неделю», «5 сентября»"
+    )
     await state.set_state(Form.booking)
 
 @router.message(Form.booking)
@@ -213,21 +235,17 @@ async def free_chat(msg: Message, state: FSMContext):
         name = record.get("name", msg.from_user.first_name)
         extracted = extract_fields_from_text(msg.text)
         update_user_data(msg.from_user.id, {**extracted, "full_name": msg.from_user.full_name})
+        save_chat_message(msg.from_user.id, name, "user", msg.text)
 
-        history = []
-        all_rows = get_all_records()
-        for row in all_rows:
-            if str(row.get("id")) == str(msg.from_user.id) and row.get("chat"):
-                history.append({"role": "user", "content": row["chat"]})
-
+        history = get_chat_history(msg.from_user.id)
         system = {
             "role": "system",
-            "content": f"Ты — Telegram-ассистентка Элиан. Уверенная, тёплая и умная. Помни прошлое, строй диалог по смыслу. Если клиент готов — веди к заявке или предложи записаться."
+            "content": "Ты — Telegram-ассистентка Элиан. Уверенная, тёплая и умная. Помни прошлое, строй диалог по смыслу. Если клиент готов — веди к заявке или предложи записаться."
         }
-        messages = [system] + history[-10:] + [{"role": "user", "content": msg.text}]
+        messages = [system] + history + [{"role": "user", "content": msg.text}]
         r = openai.chat.completions.create(model="gpt-4", messages=messages, temperature=0.8)
         reply = r.choices[0].message.content.strip()
-        update_user_data(msg.from_user.id, {"chat": msg.text})
+        save_chat_message(msg.from_user.id, name, "assistant", reply)
         await msg.answer(reply)
     except Exception as e:
         logging.error("free_chat error: %s", e)
@@ -256,12 +274,12 @@ async def start_handler(msg: Message, state: FSMContext):
     caption = (
         "🌟 <b>Привет, я — Элиан, твоя Telegram-ассистентка!</b>\n\n"
         "Я — будущий отдел продаж, поддержки и презентации. Работаю 24/7 без усталости 😎\n\n"
-        "Мои коллеги уже помогают бизнесам:\n"
+        "Мои коллеги уже помогают:\n"
         "🛋 @SofaMasterBot — продажа диванов\n"
         "🚘 @DetailingShowroomBot — детейлинг\n"
         "🎀 @SmartCloser15Bot — презентации с AI\n"
         "💇 @DariaHairProBot — мастер красоты\n\n"
-        "✅ Принимаю заявки\n✅ Веду диалог\n✅ Записываю клиентов\n✅ Напоминаю о встречах\n\n"
+        "✅ Принимаю заявки\n✅ Веду диалог\n✅ Записываю\n✅ Напоминаю\n\n"
         "Хочешь такую же помощницу? ✍️ Нажми кнопку и расскажи о себе!\n\n"
         "💬 По всем вопросам: <b>@CVmorion</b>"
     )
