@@ -188,8 +188,25 @@ async def reset_handler(msg: Message, state: FSMContext):
     await state.clear()
     await msg.answer("🔄 Я всё забыла. Можем начать сначала!")
 
+@router.callback_query(F.data == "services")
+async def services(call: CallbackQuery):
+    text = (
+        "💼 <b>Telegram-боты под ключ</b>\n\n"
+        "🔹 <b>LITE — от 15 000 ₽</b>\n"
+        "Качественный бот для заявок и презентации.\n\n"
+        "🔹 <b>STARTER — от 30 000 ₽</b>\n"
+        "AI, память, чат и сбор клиентов.\n\n"
+        "🔹 <b>BUSINESS — от 50 000 ₽</b>\n"
+        "Запись, расписание, автоответы.\n\n"
+        "🔹 <b>PRO — от 75 000 ₽</b>\n"
+        "CRM, гибкая логика, статистика.\n\n"
+        "🔹 <b>ULTIMATE — от 100 000 ₽</b>\n"
+        "Бот-продавец: продаёт, записывает, закрывает.\n\n"
+        "📩 Есть другой бюджет или задача? Напиши — подберу решение."
+    )
+    await call.message.answer(text)
 async def main():
-    await dp.start_polling(bot)
+    await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
 
 if __name__ == "__main__":
     asyncio.run(main())
