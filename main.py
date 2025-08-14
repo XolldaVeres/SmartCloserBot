@@ -143,7 +143,7 @@ def get_chat_history(user_id: int, limit=20):
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     # презентационное фото: используем images/photo1.jpg, а если нет — images/photo2.jpg
-    photo_path = "images/photo1.jpg"
+    photo_path = "images/photo3.jpg"
     if not os.path.exists(photo_path):
         fallback = "images/photo2.jpg"
         if os.path.exists(fallback):
