@@ -1,7 +1,6 @@
-# main.py — SmartCloserBot (v. branded, memory, flirty, smart)
-
+# main.py — SmartCloserBot (v. ready-to-sell)
 import os, json, asyncio, re, logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ParseMode
@@ -14,6 +13,7 @@ from aiogram.client.default import DefaultBotProperties
 from openai import OpenAI
 import gspread, pytz, dateparser
 
+# ================== ENV & BASE ==================
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = int(os.getenv("OWNER_ID") or 0)
@@ -39,6 +39,7 @@ sheet_chat = sheet.worksheet("Чат")
 TZ = pytz.timezone("Asia/Vladivostok")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
+# ================== FSM ==================
 class Form(StatesGroup):
     name = State()
     niche = State()
@@ -48,6 +49,7 @@ class Form(StatesGroup):
     contact = State()
     booking = State()
 
+# ================== UI ==================
 main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="✍️ Оставить заявку", callback_data="start_form")],
     [InlineKeyboardButton(text="📅 Записаться", callback_data="start_booking")],
@@ -66,7 +68,7 @@ def find_row(sheet_ws, col_index, value):
     return None
 
 def get_headers():
-    return ["id","name","niche","goal","traffic","budget","contact","booking_date","has_applied","created_at","updated_at","reminded"]
+    return ["id","name","niche","goal","traffic","budget","contact","booking_date","has_applied","created_at","updated_at"]
 
 def get_user_record(user_id: int) -> dict:
     try:
@@ -105,12 +107,11 @@ def update_user_data(user_id: int, data: dict):
             sheet_data.append_row(new_row)
     except Exception as e:
         logging.error("update_user_data error: %s", e)
-
 def extract_fields_from_text(text: str) -> dict:
     result = {}
     patterns = {
         "name": r"(?:меня зовут|я)\s+([А-ЯЁA-Z][а-яёa-z]+)",
-        "niche": r"(?:я из|у меня|занимаюсь|мы —)\s+([\w\s\\-]+)",
+        "niche": r"(?:я из|у меня|занимаюсь|мы —)\s+([\w\s\-]+)",
         "goal": r"(хочу|нужен|ищу).{0,40}(бот|автоматизац|заявк|продаж)",
         "traffic": r"(instagram|инста|сайт|таргет|реклама|холодн|трафик)",
         "budget": r"(?:до|в районе|около|бюджет)\s*(\d{2,7}\s?к?)",
@@ -136,111 +137,6 @@ def get_chat_history(user_id: int, limit=20):
     except Exception as e:
         logging.error("get_chat_history error: %s", e)
         return []
-@router.callback_query(F.data == "services")
-async def services(call: CallbackQuery):
-    text = (
-        "💼 <b>Тарифы ассистентки Элиан:</b>\n\n"
-        "🔹 <b>LITE — от 15 000 ₽</b>\n"
-        "Идеален для простого старта: бот собирает заявки, отвечает, запоминает имя, показывает отзывы, работает без выходных 🤖\n"
-        "Реально помогает в заявках. Работает — как сотрудник.\n\n"
-        "🔸 <b>STARTER — от 30 000 ₽</b>\n"
-        "Всё то же, плюс мощный AI-диалог, умный разбор текста, кастом скриптов\n"
-        "Бот уже говорит как живой 😌\n\n"
-        "🔶 <b>BUSINESS — от 50 000 ₽</b>\n"
-        "Добавим напоминания, онлайн-запись, фильтры, мини-сегменты\n"
-        "Полезно, если клиентов >10 в день\n\n"
-        "🟣 <b>PRO — от 75 000 ₽</b>\n"
-        "Интеграции, CRM, A/B-воронки, триггеры, админ-панель\n"
-        "Уровень: под ключ для бизнеса.\n\n"
-        "✨ Все боты создаются с любовью, адаптируются под нишу\n"
-        "Не бойся — просто напиши, а я подскажу 💌"
-    )
-    await call.message.answer(text)
-
-@router.callback_query(F.data == "feedback")
-async def feedback_handler(call: CallbackQuery):
-    media = []
-    for i in range(1, 7):
-        p = f"images/reviews/rev{i}.jpg"
-        if os.path.exists(p):
-            media.append(InputMediaPhoto(media=FSInputFile(p)))
-    if media:
-        await call.message.answer_media_group(media)
-        await call.message.answer("📸 Это реальные отзывы клиентов. Хочешь так же — нажми «✍️ Оставить заявку».")
-    else:
-        await call.message.answer("⚠️ Отзывы не найдены. Загрузите в images/reviews/.")
-
-@router.callback_query(F.data == "use_cases")
-async def use_cases(call: CallbackQuery):
-    await call.message.answer(
-        "📍 Боты работают для салонов, студий, школ, услуг и онлайн-записей. Там, где есть заявки — я могу помочь 💡"
-    )
-
-@router.callback_query(F.data == "start_form")
-async def callback_start_form(call: CallbackQuery, state: FSMContext):
-    await call.message.answer("✍️ Как тебя зовут? (например: Антон)")
-    await state.set_state(Form.name)
-@router.message(Form.name)
-async def form_name(msg: Message, state: FSMContext):
-    await state.update_data(name=msg.text)
-    update_user_data(msg.from_user.id, {"name": msg.text})
-    await msg.answer("🔎 В какой нише работаешь? (садик, мебель, онлайн-школа, бьюти, автосервис...)")
-    await state.set_state(Form.niche)
-
-@router.message(Form.niche)
-async def form_niche(msg: Message, state: FSMContext):
-    await state.update_data(niche=msg.text)
-    update_user_data(msg.from_user.id, {"niche": msg.text})
-    await msg.answer("🎯 Какая цель? (больше заявок, онлайн-запись, автоматизация общения...)")
-    await state.set_state(Form.goal)
-
-@router.message(Form.goal)
-async def form_goal(msg: Message, state: FSMContext):
-    await state.update_data(goal=msg.text)
-    update_user_data(msg.from_user.id, {"goal": msg.text})
-    await msg.answer("🚀 Откуда трафик? (сайт, Instagram, реклама, рекомендации...)")
-    await state.set_state(Form.traffic)
-
-@router.message(Form.traffic)
-async def form_traffic(msg: Message, state: FSMContext):
-    await state.update_data(traffic=msg.text)
-    update_user_data(msg.from_user.id, {"traffic": msg.text})
-    await msg.answer("💸 Какой ориентировочный бюджет? (например: 20к / 50к / 100к)")
-    await state.set_state(Form.budget)
-
-@router.message(Form.budget)
-async def form_budget(msg: Message, state: FSMContext):
-    await state.update_data(budget=msg.text)
-    update_user_data(msg.from_user.id, {"budget": msg.text})
-    await msg.answer("📲 Контакт для связи — телефон, @ник или почта")
-    await state.set_state(Form.contact)
-
-@router.message(Form.contact)
-async def form_contact(msg: Message, state: FSMContext):
-    await state.update_data(contact=msg.text)
-    data = await state.get_data()
-    update_user_data(msg.from_user.id, {
-        "contact": msg.text,
-        "has_applied": "✅"
-    })
-    text = (
-        "📩 <b>Новая заявка</b>\n\n"
-        f"👤 Имя: {data.get('name','—')}\n"
-        f"🏷 Ниша: {data.get('niche','—')}\n"
-        f"🎯 Цель: {data.get('goal','—')}\n"
-        f"📲 Трафик: {data.get('traffic','—')}\n"
-        f"💰 Бюджет: {data.get('budget','—')}\n"
-        f"📞 Контакт: {data.get('contact','—')}\n"
-        f"🆔 User ID: <code>{msg.from_user.id}</code>"
-    )
-    if OWNER_ID:
-        try:
-            await bot.send_message(OWNER_ID, text)
-        except Exception as e:
-            logging.error("owner notify error: %s", e)
-    await msg.answer("✅ Спасибо! Заявка сохранена. Хочешь — сразу 📅 запишемся?")
-    await state.clear()
-
 @router.message()
 async def free_chat(msg: Message):
     user_id = msg.from_user.id
@@ -248,32 +144,46 @@ async def free_chat(msg: Message):
     extracted = extract_fields_from_text(text)
     if extracted:
         update_user_data(user_id, extracted)
+
     display_name = get_user_record(user_id).get("name", msg.from_user.first_name or "")
     save_chat_message(user_id, display_name, "user", text)
+
     history = get_chat_history(user_id)
     system = {
         "role": "system",
         "content": (
-            "Ты — Telegram-ассистентка Элиан: мягкая, умная, иногда шутливая и с лёгкой искрой ✨\n"
-            "Общайся тепло, дружелюбно, не клишированно, реагируй на смысл, а не только ключевые слова.\n"
-            "Если знаешь имя, нишу, цель, бюджет — используй. Предлагай: «запишемся?» или «хочешь — покажу кейсы».\n"
-            "Можешь флиртовать в контексте, но не навязчиво. Ты не просто бот — ты брендовая ассистентка, продающая изнутри ❤️"
+            "Ты — Telegram-ассистентка Элиан. Коротко, тепло и по делу, с лёгкими эмодзи уместно. "
+            "Помни контекст из истории, подсказывай следующий шаг (заявка/запись), не навязчиво. "
+            "Если пользователь даёт факты (имя, ниша, бюджет, контакт) — подтверждай и двигай дальше."
         )
     }
     messages = [system] + history + [{"role": "user", "content": text}]
+
     try:
         r = client_ai.chat.completions.create(
-            model="gpt-4o",
+            model="gpt-4o-mini",
             messages=messages,
-            temperature=0.85
+            temperature=0.8
         )
         reply = (r.choices[0].message.content or "").strip()
     except Exception as e:
         logging.error("OpenAI error: %s", e)
-        reply = "🙈 Кажется, я немного зависла. Повтори, пожалуйста?"
+        reply = "⚠️ Сейчас немного перегружена. Давай повторим позже?"
+
     save_chat_message(user_id, display_name, "assistant", reply)
     await msg.answer(reply)
+@router.message(Command("debug"))
+async def debug_handler(msg: Message, state: FSMContext):
+    record = get_user_record(msg.from_user.id)
+    session = await state.get_data()
+    await msg.answer(f"🧠 Общая:\n{record}\n\n🧩 FSM:\n{session}")
 
+@router.message(Command("reset"))
+async def reset_handler(msg: Message, state: FSMContext):
+    await state.clear()
+    await msg.answer("🔄 Ок, сессию обнулила. Можно начать заново!")
+
+# ================== ENTRY ==================
 async def main():
     logging.info("🚀 Бот запускается…")
     await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
