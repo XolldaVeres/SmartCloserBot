@@ -11,7 +11,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 import gspread, pytz
 import dateparser
-from openai import OpenAI  # ✅ новый клиент OpenAI
+from openai import OpenAI
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -29,7 +29,6 @@ dp = Dispatcher(storage=MemoryStorage())
 router = Router()
 dp.include_router(router)
 
-# ✅ новый способ инициализации OpenAI
 oai = OpenAI(api_key=OPENAI_API_KEY)
 
 client_gs = gspread.service_account_from_dict(json.loads(CREDENTIALS_JSON))
@@ -68,6 +67,7 @@ def find_row(sheet_ws, col_index, value):
     return None
 
 def get_headers():
+    # full_name остаётся для совместимости, мы его не трогаем
     return ["id","full_name","name","niche","goal","traffic","budget","contact","booking_date","has_applied","created_at","updated_at"]
 
 def get_user_record(user_id: int) -> dict:
@@ -80,28 +80,26 @@ def get_user_record(user_id: int) -> dict:
         logging.error("get_user_record error: %s", e)
     return {}
 
-def update_user_data(user_id: int, data: dict):
+def update_user_data_force(user_id: int, data: dict):
+    """Анкета: перезаписывает факты"""
     try:
         headers = sheet_data.row_values(1)
         if not headers:
             headers = get_headers()
             sheet_data.insert_row(headers, 1)
-
         row_index = find_row(sheet_data, 1, user_id)
         if row_index:
             row = sheet_data.row_values(row_index)
-            while len(row) < len(headers):
-                row.append("")
+            while len(row) < len(headers): row.append("")
             for k, v in data.items():
                 if k in headers:
                     row[headers.index(k)] = v
             row[headers.index("updated_at")] = now_str()
-            # ✅ убрал DeprecationWarning: указываем именованные аргументы
             sheet_data.update(range_name=f"A{row_index}", values=[row])
         else:
             new_row = ["" for _ in headers]
             new_row[headers.index("id")] = str(user_id)
-            new_row[headers.index("full_name")] = data.get("full_name", "")
+            # full_name не пишем
             new_row[headers.index("created_at")] = now_str()
             new_row[headers.index("updated_at")] = now_str()
             for k, v in data.items():
@@ -109,7 +107,38 @@ def update_user_data(user_id: int, data: dict):
                     new_row[headers.index(k)] = v
             sheet_data.append_row(new_row)
     except Exception as e:
-        logging.error("update_user_data error: %s", e)
+        logging.error("update_user_data_force error: %s", e)
+
+def update_user_data_fill_empty(user_id: int, data: dict):
+    """Чат: дополняем только пустые поля, не затираем введённое в анкете"""
+    try:
+        headers = sheet_data.row_values(1)
+        if not headers:
+            headers = get_headers()
+            sheet_data.insert_row(headers, 1)
+        row_index = find_row(sheet_data, 1, user_id)
+        if row_index:
+            row = sheet_data.row_values(row_index)
+            while len(row) < len(headers): row.append("")
+            changed = False
+            for k, v in data.items():
+                if k in headers and v and (not row[headers.index(k)]):
+                    row[headers.index(k)] = v
+                    changed = True
+            if changed:
+                row[headers.index("updated_at")] = now_str()
+                sheet_data.update(range_name=f"A{row_index}", values=[row])
+        else:
+            new_row = ["" for _ in headers]
+            new_row[headers.index("id")] = str(user_id)
+            new_row[headers.index("created_at")] = now_str()
+            new_row[headers.index("updated_at")] = now_str()
+            for k, v in data.items():
+                if k in headers:
+                    new_row[headers.index(k)] = v
+            sheet_data.append_row(new_row)
+    except Exception as e:
+        logging.error("update_user_data_fill_empty error: %s", e)
 
 def extract_fields_from_text(text: str) -> dict:
     result = {}
@@ -141,6 +170,10 @@ def get_chat_history(user_id: int, limit=20):
     except Exception as e:
         logging.error("get_chat_history error: %s", e)
         return []
+
+def get_known_name(user_id:int, fallback:str)->str:
+    rec = get_user_record(user_id)
+    return rec.get("name") or fallback
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
@@ -173,7 +206,7 @@ async def start_handler(msg: Message, state: FSMContext):
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(call: CallbackQuery):
     media = []
-    for i in range(1, 6+1):
+    for i in range(1, 7):
         p = f"images/reviews/rev{i}.jpg"
         if os.path.exists(p):
             media.append(InputMediaPhoto(media=FSInputFile(p)))
@@ -210,51 +243,67 @@ async def services(call: CallbackQuery):
 
 @router.callback_query(F.data == "start_form")
 async def callback_start_form(call: CallbackQuery, state: FSMContext):
-    await call.message.answer("✍️ Как тебя зовут?")
+    await call.message.answer("✍️ Как тебя зовут? (именно так буду обращаться)")
     await state.set_state(Form.name)
 
 @router.message(Form.name)
 async def form_name(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text)
-    update_user_data(msg.from_user.id, {"name": msg.text, "full_name": msg.from_user.full_name})
+    update_user_data_force(msg.from_user.id, {"name": msg.text})
     await msg.answer("🔎 Какая у тебя ниша?")
     await state.set_state(Form.niche)
 
 @router.message(Form.niche)
 async def form_niche(msg: Message, state: FSMContext):
     await state.update_data(niche=msg.text)
-    update_user_data(msg.from_user.id, {"niche": msg.text})
+    update_user_data_force(msg.from_user.id, {"niche": msg.text})
     await msg.answer("🎯 Какая цель у тебя?")
     await state.set_state(Form.goal)
 
 @router.message(Form.goal)
 async def form_goal(msg: Message, state: FSMContext):
     await state.update_data(goal=msg.text)
-    update_user_data(msg.from_user.id, {"goal": msg.text})
+    update_user_data_force(msg.from_user.id, {"goal": msg.text})
     await msg.answer("🚀 Откуда трафик?")
     await state.set_state(Form.traffic)
 
 @router.message(Form.traffic)
 async def form_traffic(msg: Message, state: FSMContext):
     await state.update_data(traffic=msg.text)
-    update_user_data(msg.from_user.id, {"traffic": msg.text})
+    update_user_data_force(msg.from_user.id, {"traffic": msg.text})
     await msg.answer("💸 Какой бюджет?")
     await state.set_state(Form.budget)
 
 @router.message(Form.budget)
 async def form_budget(msg: Message, state: FSMContext):
     await state.update_data(budget=msg.text)
-    update_user_data(msg.from_user.id, {"budget": msg.text})
+    update_user_data_force(msg.from_user.id, {"budget": msg.text})
     await msg.answer("📲 Контакт (номер, ник или почта)?")
     await state.set_state(Form.contact)
 
 @router.message(Form.contact)
 async def form_contact(msg: Message, state: FSMContext):
-    update_user_data(msg.from_user.id, {
+    # финал анкеты — сохраняем и шлём владельцу структуру заявки
+    update_user_data_force(msg.from_user.id, {
         "contact": msg.text,
-        "has_applied": "✅",
-        "full_name": msg.from_user.full_name
+        "has_applied": "✅"
     })
+    rec = get_user_record(msg.from_user.id)
+    text = (
+        "📩 <b>Новая заявка</b>\n\n"
+        f"👤 Имя: {rec.get('name','—')}\n"
+        f"🏷 Ниша: {rec.get('niche','—')}\n"
+        f"🎯 Цель: {rec.get('goal','—')}\n"
+        f"📲 Трафик: {rec.get('traffic','—')}\n"
+        f"💰 Бюджет: {rec.get('budget','—')}\n"
+        f"📞 Контакт: {rec.get('contact','—')}\n"
+        f"🆔 User ID: <code>{msg.from_user.id}</code>"
+    )
+    try:
+        await bot.send_message(OWNER_ID, text)
+    except Exception as e:
+        logging.error("send owner message error: %s", e)
+
     await msg.answer("✅ Спасибо! Заявка сохранена. Если хочешь — можешь сразу «📅 Записаться».")
     await state.clear()
 
@@ -269,37 +318,44 @@ async def booking_step(msg: Message, state: FSMContext):
     if not dt:
         await msg.answer("⛔ Не понял дату. Пример: «понедельник 18:00» или «5 сентября 10:30».")
         return
-    update_user_data(msg.from_user.id, {"booking_date": dt.strftime("%Y-%m-%d %H:%M")})
+    update_user_data_force(msg.from_user.id, {"booking_date": dt.strftime("%Y-%m-%d %H:%M")})
     await msg.answer("✅ Записал! Ближе к дате напомню.")
     await state.clear()
 
 @router.message()
 async def free_chat(msg: Message):
     user_id = msg.from_user.id
-    full_name = msg.from_user.full_name
+    name_known = get_known_name(user_id, msg.from_user.first_name)
     text = msg.text or ""
-    save_chat_message(user_id, full_name, "user", text)
+    save_chat_message(user_id, name_known, "user", text)
 
-    # извлекаем факты из чата и обновляем «Общая»
+    # Чат только дополняет пустые поля
     extracted = extract_fields_from_text(text)
     if extracted:
-        update_user_data(user_id, {"full_name": full_name, **extracted})
+        update_user_data_fill_empty(user_id, extracted)
 
-    history = get_chat_history(user_id)
+    # Системный промпт: используем только поле name для обращения
+    rec = get_user_record(user_id)
+    name_for_ai = rec.get("name") or msg.from_user.first_name
+    facts = {k: rec.get(k, "") for k in ("name","niche","goal","traffic","budget","contact","booking_date")}
     system = {
         "role": "system",
-        "content": "Ты — Telegram-ассистентка Элиан. Чёткая, тёплая, по делу. Если человек готов — предложи «✍️ Оставить заявку» или «📅 Записаться»."
+        "content": (
+            "Ты — Telegram-ассистентка Элиан. Отвечай кратко, тепло и по делу. "
+            f"Если в памяти есть name, обращайся по нему: '{name_for_ai}'. "
+            "Не используй username или full_name. Если человек готов — предложи «✍️ Оставить заявку» или «📅 Записаться». "
+            f"Известные факты: {facts}"
+        )
     }
-    messages = [system] + history + [{"role": "user", "content": text}]
+    messages = [system] + get_chat_history(user_id) + [{"role":"user","content":text}]
     try:
-        # ✅ новый вызов OpenAI (chat.completions)
         r = oai.chat.completions.create(model="gpt-3.5-turbo", messages=messages, temperature=0.8)
         reply = r.choices[0].message.content.strip()
     except Exception as e:
         logging.error("OpenAI error: %s", e)
         reply = "⚠️ Сейчас я немного перегружена. Давай повторим позже?"
 
-    save_chat_message(user_id, full_name, "assistant", reply)
+    save_chat_message(user_id, name_known, "assistant", reply)
     await msg.answer(reply)
 
 @router.message(Command("debug"))
