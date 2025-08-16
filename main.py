@@ -339,7 +339,7 @@ async def free_chat(msg: Message):
 
     try:
         r = client_ai.chat.completions.create(
-            model="gpt-4o-mini",
+            model="gpt-4o".
             messages=messages,
             temperature=0.8
         )
