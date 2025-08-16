@@ -9,8 +9,9 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
-import gspread, openai, pytz
+import gspread, pytz
 import dateparser
+from openai import OpenAI  # ✅ новый клиент OpenAI
 
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
@@ -28,9 +29,11 @@ dp = Dispatcher(storage=MemoryStorage())
 router = Router()
 dp.include_router(router)
 
-openai.api_key = OPENAI_API_KEY
-client = gspread.service_account_from_dict(json.loads(CREDENTIALS_JSON))
-sheet = client.open_by_url(GOOGLE_SHEET_URL)
+# ✅ новый способ инициализации OpenAI
+oai = OpenAI(api_key=OPENAI_API_KEY)
+
+client_gs = gspread.service_account_from_dict(json.loads(CREDENTIALS_JSON))
+sheet = client_gs.open_by_url(GOOGLE_SHEET_URL)
 sheet_data = sheet.worksheet("Общая")
 sheet_chat = sheet.worksheet("Чат")
 
@@ -65,8 +68,7 @@ def find_row(sheet_ws, col_index, value):
     return None
 
 def get_headers():
-    return ["id", "full_name", "name", "niche", "goal", "traffic", "budget", "contact",
-            "booking_date", "has_applied", "created_at", "updated_at"]
+    return ["id","full_name","name","niche","goal","traffic","budget","contact","booking_date","has_applied","created_at","updated_at"]
 
 def get_user_record(user_id: int) -> dict:
     try:
@@ -94,7 +96,8 @@ def update_user_data(user_id: int, data: dict):
                 if k in headers:
                     row[headers.index(k)] = v
             row[headers.index("updated_at")] = now_str()
-            sheet_data.update(f"A{row_index}", [row])
+            # ✅ убрал DeprecationWarning: указываем именованные аргументы
+            sheet_data.update(range_name=f"A{row_index}", values=[row])
         else:
             new_row = ["" for _ in headers]
             new_row[headers.index("id")] = str(user_id)
@@ -121,8 +124,7 @@ def extract_fields_from_text(text: str) -> dict:
     for key, pattern in patterns.items():
         m = re.search(pattern, text, re.IGNORECASE)
         if m:
-            # для name берём группу 1 (имя), для остальных — весь матч
-            result[key] = (m.group(1) if key in ("name", "budget") else m.group(0)).strip()
+            result[key] = (m.group(1) if key in ("name","budget") else m.group(0)).strip()
     return result
 
 def save_chat_message(user_id: int, name: str, role: str, text: str):
@@ -135,38 +137,33 @@ def get_chat_history(user_id: int, limit=20):
     try:
         rows = sheet_chat.get_all_values()[1:]
         user_rows = [r for r in rows if r[2] == str(user_id)]
-        history = [{"role": r[3], "content": r[4]} for r in user_rows[-limit*2:] if r[3] in ("user", "assistant")]
-        return history
+        return [{"role": r[3], "content": r[4]} for r in user_rows[-limit*2:] if r[3] in ("user", "assistant")]
     except Exception as e:
         logging.error("get_chat_history error: %s", e)
         return []
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
-    # презентационное фото: используем images/photo1.jpg, а если нет — images/photo2.jpg
+    await state.clear()
     photo_path = "images/photo3.jpg"
     if not os.path.exists(photo_path):
         fallback = "images/photo2.jpg"
-        if os.path.exists(fallback):
-            photo_path = fallback
-        else:
-            photo_path = None  # без фото, чтобы не падать
+        photo_path = fallback if os.path.exists(fallback) else None
 
     caption = (
         "💎 Привет, солнце 🌞\n\n"
-        "Я не просто Telegram‑бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
-        "Мои коллеги уже приносят заявки для студий, детских садов и автосервисов. Они ведут клиентов, продают услуги, фиксируют контакты и строят доверие.\n\n"
+        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7 без усталости.\n\n"
         "Вот 5 живых примеров, которые уже приносят заявки:\n\n"
         "🛋 @SofaMasterBot — студия по продаже диванов\n"
-        "🚘 @DetailingShowroomBot — детейлинг‑студия\n"
+        "🚘 @DetailingShowroomBot — детейлинг-студия\n"
         "🎀 @SmartCloser15Bot — презентационный бот\n"
         "🎓 @santafe2025_bot — франшиза детского сада\n"
-        "💇 @DariaHairProBot — бьюти‑мастер и онлайн‑запись\n\n"
-        "📌 Все боты работают сами:\n"
+        "💇 @DariaHairProBot — бьюти-мастер и онлайн-запись\n\n"
+        "📌 Что делают боты:\n"
         "• ведут расписание и память\n"
         "• отвечают на вопросы\n"
         "• продают услуги\n"
         "• напоминают клиенту\n\n"
-        "Хочешь такого же? Я помогу. Нажми кнопку ниже и расскажи о себе ✍️"
+        "Хочешь такого же? Нажми кнопку ниже и расскажи о себе ✍️"
     )
     if photo_path:
         await msg.answer_photo(FSInputFile(photo_path), caption=caption, reply_markup=main_keyboard)
@@ -175,31 +172,26 @@ async def start_handler(msg: Message, state: FSMContext):
 
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(call: CallbackQuery):
-    # отправляем альбом из rev1..rev6
     media = []
-    for i in range(1, 7):
+    for i in range(1, 6+1):
         p = f"images/reviews/rev{i}.jpg"
         if os.path.exists(p):
             media.append(InputMediaPhoto(media=FSInputFile(p)))
     if media:
         await call.message.answer_media_group(media)
-        await call.message.answer("📸 Это реальные отзывы клиентов. Хочешь так же — нажми «✍️ Оставить заявку».")
+        await call.message.answer("📸 Это реальные отзывы клиентов. Хочешь так же — жми «✍️ Оставить заявку».")
     else:
-        await call.message.answer("⚠️ Не нашёл отзывы. Проверь файлы images/reviews/rev1..rev6.jpg")
+        await call.message.answer("⚠️ Не нашёл отзывы. Проверь images/reviews/rev1..rev6.jpg")
 
 @router.callback_query(F.data == "use_cases")
 async def use_cases(call: CallbackQuery):
     text = (
-        "📍 <b>Где применяются боты и почему это важно?</b>\n\n"
-        "🏥 Клиники • 💇 Салоны • ✍️ Репетиторы • 🚘 Автосервисы • 🛋 Студии мебели • 🧰 Ремонт • 🏠 Недвижимость • 📦 Маркетплейсы\n"
-        "🎓 Онлайн‑школы • 🧘 Фитнес/йога • 🎤 Ивент и ведущие • ✒️ Тату/ПМ • 💼 Консалтинг • 📣 Реклама • ⚖️ Юристы • 🐾 Ветклиники\n"
-        "📚 Курсы и наставники • ☕ Кофейни/пекарни • 🛠 СТО и шиномонтаж • 🧴 Косметологи и др.\n\n"
-        "⚡ <b>Факты:</b>\n"
-        "• Студия мебели получила 34 заявки за 2 недели\n"
-        "• Бьюти‑мастер заполнил расписание на месяц вперёд\n"
-        "• Автосервис сократил время на переписку на 70%\n\n"
-        "⏳ Пока ты думаешь — конкуренты уже автоматизируют заявки. Не отставай.\n"
-        "👉 Нажми «✍️ Оставить заявку» — и мы запустим твоего ассистента."
+        "📍 <b>Где применяются боты и почему важно не тянуть?</b>\n\n"
+        "🏥 Клиники • 💇 Салоны • ✍️ Репетиторы • 🚘 Автосервисы • 🛋 Мебельные студии • 🧰 Ремонт • 🏠 Недвижимость • 📦 Маркетплейсы\n"
+        "🎓 Онлайн-школы • 🧘 Фитнес/йога • 🎤 Ивент • ✒️ Тату/ПМ • 💼 Консалтинг • 📣 Реклама • ⚖️ Юристы • 🐾 Ветклиники\n"
+        "📚 Курсы/наставники • ☕ Кофейни/пекарни • 🛠 СТО/шиномонтаж • 🧴 Косметологи и др.\n\n"
+        "⚡ <b>Факты:</b>\n• Студия мебели — 34 заявки за 2 недели\n• Бьюти-мастер закрыл месяц расписания\n• Автосервис сократил переписку на 70%\n\n"
+        "⏳ Пока ты думаешь — конкуренты уже автоматизируют заявки. Жми «✍️ Оставить заявку» — запустим твоего ассистента."
     )
     await call.message.answer(text)
 
@@ -207,22 +199,12 @@ async def use_cases(call: CallbackQuery):
 async def services(call: CallbackQuery):
     text = (
         "💰 <b>Тарифы и что входит</b>\n\n"
-        "🔸 <b>LITE — от 15 000 ₽</b>\n"
-        "• Заявки + Память + Отзывы + «Где применяется»\n"
-        "• Настройка таблиц Google • Лёгкая кастомизация\n\n"
-        "🔹 <b>STARTER — от 30 000 ₽</b>\n"
-        "• Всё из LITE + AI‑диалог, извлечение фактов из чата\n"
-        "• Ответы «Кто я?» из таблицы, базовые скрипты продаж\n\n"
-        "🔶 <b>BUSINESS — от 50 000 ₽</b>\n"
-        "• Онлайн‑запись + лимиты, напоминания, подтверждения\n"
-        "• Расширенная аналитика в таблицах\n\n"
-        "🟣 <b>PRO — от 75 000 ₽</b>\n"
-        "• Интеграции (CRM/оплаты), mini‑админка, сегменты\n"
-        "• Сложные сценарии, A/B‑скрипты\n\n"
-        "🏆 <b>ULTIMATE — от 100 000 ₽</b>\n"
-        "• Бот‑продавец: автоворонки, доп. лид‑магниты, рассылки\n"
-        "• Полная адаптация под нишу и обороты\n\n"
-        "💬 Есть другой бюджет? Напиши — подстроимся и соберём лучшее решение под задачу."
+        "🔸 <b>LITE — от 15 000 ₽</b>\n• Заявки • Память • Отзывы • «Где применяется»\n• Таблицы Google, быстрая кастомизация\n\n"
+        "🔹 <b>STARTER — от 30 000 ₽</b>\n• Всё из LITE + AI-диалог\n• Извлечение фактов из чата, ответ «Кто я?»\n\n"
+        "🔶 <b>BUSINESS — от 50 000 ₽</b>\n• Онлайн-запись + лимиты и напоминания\n• Больше аналитики в таблицах\n\n"
+        "🟣 <b>PRO — от 75 000 ₽</b>\n• Интеграции (CRM/оплаты), мини-админка, сегменты\n• Сложные сценарии, A/B-скрипты\n\n"
+        "🏆 <b>ULTIMATE — от 100 000 ₽</b>\n• Бот-продавец: автоворонки, рассылки, доп. лид-магниты\n• Полная адаптация под нишу\n\n"
+        "💬 Есть другой бюджет? Напиши — подстроимся под задачу."
     )
     await call.message.answer(text)
 
@@ -268,7 +250,6 @@ async def form_budget(msg: Message, state: FSMContext):
 
 @router.message(Form.contact)
 async def form_contact(msg: Message, state: FSMContext):
-    data = await state.get_data()
     update_user_data(msg.from_user.id, {
         "contact": msg.text,
         "has_applied": "✅",
@@ -276,6 +257,7 @@ async def form_contact(msg: Message, state: FSMContext):
     })
     await msg.answer("✅ Спасибо! Заявка сохранена. Если хочешь — можешь сразу «📅 Записаться».")
     await state.clear()
+
 @router.callback_query(F.data == "start_booking")
 async def start_booking(call: CallbackQuery, state: FSMContext):
     await call.message.answer("📅 Напиши дату и время (например: «завтра 15:00» или «5 сентября 10:30»)")
@@ -296,8 +278,9 @@ async def free_chat(msg: Message):
     user_id = msg.from_user.id
     full_name = msg.from_user.full_name
     text = msg.text or ""
-    # лог + извлечение фактов → синхрон в «Общая»
     save_chat_message(user_id, full_name, "user", text)
+
+    # извлекаем факты из чата и обновляем «Общая»
     extracted = extract_fields_from_text(text)
     if extracted:
         update_user_data(user_id, {"full_name": full_name, **extracted})
@@ -305,13 +288,13 @@ async def free_chat(msg: Message):
     history = get_chat_history(user_id)
     system = {
         "role": "system",
-        "content": "Ты — Telegram‑ассистентка Элиан. Чёткая, тёплая, уверенная. Короткие ответы по делу. Если человек созрел — предложи оставить заявку или записаться."
+        "content": "Ты — Telegram-ассистентка Элиан. Чёткая, тёплая, по делу. Если человек готов — предложи «✍️ Оставить заявку» или «📅 Записаться»."
     }
     messages = [system] + history + [{"role": "user", "content": text}]
     try:
-        # можно заменить на gpt-4, если у тебя есть доступ и лимиты
-        r = openai.ChatCompletion.create(model="gpt-3.5-turbo", messages=messages, temperature=0.8)
-        reply = r.choices[0].message["content"].strip()
+        # ✅ новый вызов OpenAI (chat.completions)
+        r = oai.chat.completions.create(model="gpt-3.5-turbo", messages=messages, temperature=0.8)
+        reply = r.choices[0].message.content.strip()
     except Exception as e:
         logging.error("OpenAI error: %s", e)
         reply = "⚠️ Сейчас я немного перегружена. Давай повторим позже?"
