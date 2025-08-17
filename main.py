@@ -14,7 +14,7 @@ from aiogram.client.default import DefaultBotProperties
 from openai import OpenAI
 import gspread, pytz, dateparser
 
-# ================== ENV & BASE ==================
+# ========== ENV ==========
 load_dotenv()
 TOKEN = os.getenv("TOKEN")
 OWNER_ID = int(os.getenv("OWNER_ID") or 0)
@@ -39,7 +39,8 @@ sheet_chat = sheet.worksheet("Чат")
 
 TZ = pytz.timezone("Asia/Vladivostok")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-# ================== FSM ==================
+
+# ========== FSM ==========
 class Form(StatesGroup):
     name = State()
     niche = State()
@@ -49,7 +50,7 @@ class Form(StatesGroup):
     contact = State()
     booking = State()
 
-# ================== UI ==================
+# ========== UI ==========
 main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="✍️ Оставить заявку", callback_data="start_form")],
     [InlineKeyboardButton(text="📅 Записаться", callback_data="start_booking")],
@@ -57,7 +58,8 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
-# ================== HELPERS ==================
+
+# ========== HELPERS ==========
 def now_str():
     return datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
 
@@ -139,7 +141,7 @@ def get_chat_history(user_id: int, limit=20):
     except Exception as e:
         logging.error("get_chat_history error: %s", e)
         return []
-# ================== START / PRESENTATION ==================
+# ========== START / PRESENTATION ==========
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
@@ -166,7 +168,7 @@ async def start_handler(msg: Message, state: FSMContext):
     else:
         await msg.answer(caption, reply_markup=main_keyboard)
 
-# ================== FEEDBACK / USE CASES / SERVICES ==================
+# ========== FEEDBACK / USE CASES / SERVICES ==========
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(call: CallbackQuery):
     media = []
@@ -217,19 +219,142 @@ async def services(call: CallbackQuery):
         "💬 Бюджет другой? Напиши — подстроимся и соберём лучшее решение под задачу."
     )
     await call.message.answer(text)
-# ================== DEBUG / ENTRY ==================
+# ========== FORM (Заявка через диалог) ==========
+@router.callback_query(F.data == "start_form")
+async def callback_start_form(call: CallbackQuery, state: FSMContext):
+    await call.message.answer("✍️ Как тебя зовут? (например: Иван)")
+    await state.set_state(Form.name)
+
+@router.message(Form.name)
+async def form_name(msg: Message, state: FSMContext):
+    await state.update_data(name=msg.text.strip())
+    update_user_data(msg.from_user.id, {"name": msg.text.strip()})
+    await msg.answer("🔎 А чем вы занимаетесь? (например: мебель, онлайн-школа, сервис)")
+    await state.set_state(Form.niche)
+
+@router.message(Form.niche)
+async def form_niche(msg: Message, state: FSMContext):
+    await state.update_data(niche=msg.text.strip())
+    update_user_data(msg.from_user.id, {"niche": msg.text.strip()})
+    await msg.answer("🎯 Какая цель бота? (заявки, запись, автоматизация переписки)")
+    await state.set_state(Form.goal)
+
+@router.message(Form.goal)
+async def form_goal(msg: Message, state: FSMContext):
+    await state.update_data(goal=msg.text.strip())
+    update_user_data(msg.from_user.id, {"goal": msg.text.strip()})
+    await msg.answer("🚀 Откуда трафик? (сайт, Instagram, реклама, рекомендации и т.п.)")
+    await state.set_state(Form.traffic)
+
+@router.message(Form.traffic)
+async def form_traffic(msg: Message, state: FSMContext):
+    await state.update_data(traffic=msg.text.strip())
+    update_user_data(msg.from_user.id, {"traffic": msg.text.strip()})
+    await msg.answer("💰 Примерный бюджет? (например: 20к, 50к)")
+    await state.set_state(Form.budget)
+
+@router.message(Form.budget)
+async def form_budget(msg: Message, state: FSMContext):
+    await state.update_data(budget=msg.text.strip())
+    update_user_data(msg.from_user.id, {"budget": msg.text.strip()})
+    await msg.answer("📲 И как с вами связаться? Номер, @ник или почта")
+    await state.set_state(Form.contact)
+
+@router.message(Form.contact)
+async def form_contact(msg: Message, state: FSMContext):
+    await state.update_data(contact=msg.text.strip())
+    data = await state.get_data()
+    update_user_data(msg.from_user.id, {"contact": msg.text.strip(), "has_applied": "✅"})
+    result = (
+        f"📩 <b>Новая заявка</b>\n\n"
+        f"👤 Имя: {data.get('name', '—')}\n"
+        f"🏷 Ниша: {data.get('niche', '—')}\n"
+        f"🎯 Цель: {data.get('goal', '—')}\n"
+        f"📲 Откуда трафик: {data.get('traffic', '—')}\n"
+        f"💰 Бюджет: {data.get('budget', '—')}\n"
+        f"☎ Контакт: {data.get('contact', '—')}\n"
+        f"🆔 ID: <code>{msg.from_user.id}</code>"
+    )
+    try:
+        if OWNER_ID:
+            await bot.send_message(OWNER_ID, result)
+    except Exception as e:
+        logging.error("owner notify error: %s", e)
+
+    await msg.answer("✅ Спасибо — заявка получила! Могу записать вас сразу, если удобно.")
+    await state.clear()
+
+# ========== BOOKING (Дата и время) ==========
+@router.callback_query(F.data == "start_booking")
+async def start_booking(call: CallbackQuery, state: FSMContext):
+    await call.message.answer("📅 Напиши, как удобно, когда созвониться или обсудить: «завтра 15:00» / «5 сентября в 10»")
+    await state.set_state(Form.booking)
+
+@router.message(Form.booking)
+async def booking_step(msg: Message, state: FSMContext):
+    dt = dateparser.parse(msg.text.strip(), settings={"PREFER_DATES_FROM": "future"})
+    if not dt:
+        await msg.answer("⛔ Не понял дату. Напиши проще: например, «завтра 16:00»")
+        return
+    update_user_data(msg.from_user.id, {"booking_date": dt.strftime("%Y-%m-%d %H:%M")})
+    await msg.answer(f"✔ Записала: {dt.strftime('%d.%m %H:%M')}. Напомню перед встречей 😉")
+    await state.clear()
+
+# ========== FREE DIALOG — мощный AI + контекст ==========
+
+@router.message()
+async def free_chat(msg: Message):
+    user_id = msg.from_user.id
+    text = msg.text or ""
+    extracted = extract_fields_from_text(text)
+    if extracted:
+        update_user_data(user_id, extracted)
+
+    display_name = get_user_record(user_id).get("name", msg.from_user.first_name or "")
+    save_chat_message(user_id, display_name, "user", text)
+
+    history = get_chat_history(user_id)
+    system = {
+        "role": "system",
+        "content": (
+            "Ты — Telegram‑ассистентка по имени Элиан. Ты теплая, уверенная и харизматичная, "
+            "говоришь просто и по делу, с эмодзи внутри и в конце фраз (пример: Поняла тебя, сделаю 😉), "
+            "не залипаешь, отвечаешь как подруга, немного флиртуешь (если уместно). "
+            "Запоминаешь имя, нишу, цели, бюджет, контакт из диалога — и можешь подтвердить: "
+            "«Раньше вы назывались так-то… Обновляем?» — без шаблонов. "
+            "Понимаешь контекст и историю, ведёшь к действию: заявке или записи — мягко. "
+            "Если фраза говорит: «Я Антон, мебель» — сама соберёшь заявку. "
+            "Говори уверенно, с пользой, вдохновляюще. Ты не просто бот, ты заботливая digital‑девушка ❤️"
+        )
+    }
+    messages = [system] + history + [{"role": "user", "content": text}]
+
+    try:
+        r = client_ai.chat.completions.create(
+            model="gpt-4o",  # мощная
+            messages=messages,
+            temperature=0.8
+        )
+        reply = (r.choices[0].message.content or "").strip()
+    except Exception as e:
+        logging.error("OpenAI error: %s", e)
+        reply = "⚠️ Сложновато сейчас. Давай чуть позже?"
+
+    save_chat_message(user_id, display_name, "assistant", reply)
+    await msg.answer(reply)
+# ========== DEBUG / RESET ==========
 @router.message(Command("debug"))
 async def debug_handler(msg: Message, state: FSMContext):
     record = get_user_record(msg.from_user.id)
     session = await state.get_data()
-    await msg.answer(f"🧠 Общая:\n{record}\n\n🧩 FSM:\n{session}")
+    await msg.answer(f"🧠 <b>Общая:</b>\n{json.dumps(record, ensure_ascii=False, indent=2)}\n\n🧩 <b>Сессия:</b>\n{session}")
 
 @router.message(Command("reset"))
 async def reset_handler(msg: Message, state: FSMContext):
     await state.clear()
-    await msg.answer("🔄 Ок, сессию обнулила. Можно начать заново!")
+    await msg.answer("🔄 Ок, всё обнулила. Можно начать заново!")
 
-# ================== ENTRY ==================
+# ========== LAUNCH ==========
 async def main():
     logging.info("🚀 Бот запускается…")
     await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
