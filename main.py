@@ -1,5 +1,4 @@
 # main.py — SmartCloserBot (v. ready-to-sell, pro)
-
 import os, json, asyncio, re, logging
 from datetime import datetime
 from dotenv import load_dotenv
@@ -21,7 +20,6 @@ OWNER_ID = int(os.getenv("OWNER_ID") or 0)
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 GOOGLE_SHEET_URL = os.getenv("GOOGLE_SHEET_URL")
 CREDENTIALS_JSON = os.getenv("CREDENTIALS_JSON")
-
 if not all([TOKEN, OWNER_ID, OPENAI_API_KEY, GOOGLE_SHEET_URL, CREDENTIALS_JSON]):
     raise ValueError("Заполни .env: TOKEN, OWNER_ID, OPENAI_API_KEY, GOOGLE_SHEET_URL, CREDENTIALS_JSON")
 
@@ -31,7 +29,6 @@ router = Router()
 dp.include_router(router)
 
 client_ai = OpenAI(api_key=OPENAI_API_KEY)
-
 client = gspread.service_account_from_dict(json.loads(CREDENTIALS_JSON))
 sheet = client.open_by_url(GOOGLE_SHEET_URL)
 sheet_data = sheet.worksheet("Общая")
@@ -58,7 +55,6 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
-
 # ========== HELPERS ==========
 def now_str():
     return datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
@@ -88,7 +84,6 @@ def update_user_data(user_id: int, data: dict):
         if not headers:
             headers = get_headers()
             sheet_data.insert_row(headers, 1)
-
         row_index = find_row(sheet_data, 1, user_id)
         if row_index:
             row = sheet_data.row_values(row_index)
@@ -140,7 +135,7 @@ def get_chat_history(user_id: int, limit=20):
         return [{"role": r[3], "content": r[4]} for r in user_rows[-limit*2:] if r[3] in ("user","assistant")]
     except Exception as e:
         logging.error("get_chat_history error: %s", e)
-        return []
+    return []
 # ========== START / PRESENTATION ==========
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
@@ -148,14 +143,14 @@ async def start_handler(msg: Message, state: FSMContext):
     photo = FSInputFile("images/photo2.jpg") if os.path.exists("images/photo2.jpg") else None
     caption = (
         "💎 Привет, солнце 🌞\n\n"
-        "Я не просто Telegram‑бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7, даже когда ты спишь.\n\n"
+        "Я не просто Telegram-бот. Я — твой будущий отдел продаж, поддержки и презентации, работающий 24/7, даже когда ты спишь.\n\n"
         "Мои коллеги уже приносят заявки для студий, детских садов, автосервисов и салонов красоты. Они отвечают, продают, фиксируют контакты и строят доверие.\n\n"
         "Вот 5 живых примеров, которые уже работают:\n"
         "🛋 @SofaMasterBot — мебельная студия\n"
-        "🚘 @DetailingShowroomBot — детейлинг‑центр\n"
+        "🚘 @DetailingShowroomBot — детейлинг-центр\n"
         "🎀 @SmartCloser15Bot — презентационный бот\n"
         "🎓 @santafe2025_bot — детский сад\n"
-        "💇 @DariaHairProBot — бьюти‑мастер + онлайн‑запись\n\n"
+        "💇 @DariaHairProBot — бьюти-мастер + онлайн-запись\n\n"
         "📌 Каждый бот:\n"
         "• работает без усталости\n"
         "• сохраняет страницу и настройки\n"
@@ -186,7 +181,7 @@ async def feedback_handler(call: CallbackQuery):
 async def use_cases(call: CallbackQuery):
     text = (
         "📍 <b>Где уже используют ботов:</b>\n\n"
-        "🧸 Детские сады • 💇 Салоны красоты • 🚘 Автосервисы • 🎓 Онлайн‑школы\n"
+        "🧸 Детские сады • 💇 Салоны красоты • 🚘 Автосервисы • 🎓 Онлайн-школы\n"
         "🛋 Мебельные студии • 🧰 Ремонт и отделка • 🏠 Недвижимость\n"
         "📦 Маркетплейсы • ⚖️ Юристы • 🐾 Ветклиники • ☕ Кофейни и др.\n\n"
         "<b>Зачем?</b>\n"
@@ -235,7 +230,7 @@ async def callback_start_form(call: CallbackQuery, state: FSMContext):
 async def form_name(msg: Message, state: FSMContext):
     await state.update_data(name=msg.text.strip())
     update_user_data(msg.from_user.id, {"name": msg.text.strip()})
-    await msg.answer("🔎 Чем вы занимаетесь? (например: мебель, онлайн‑школа)")
+    await msg.answer("🔎 Чем вы занимаетесь? (например: мебель, онлайн-школа)")
     await state.set_state(Form.niche)
 
 @router.message(Form.niche)
@@ -286,7 +281,6 @@ async def form_contact(msg: Message, state: FSMContext):
             await bot.send_message(OWNER_ID, result)
     except Exception as e:
         logging.error("owner notify error: %s", e)
-
     await msg.answer("✅ Спасибо! Заявка записана. Если удобно — могу помочь с записью или консультацией.")
     await state.clear()
 
@@ -305,7 +299,6 @@ async def booking_step(msg: Message, state: FSMContext):
     update_user_data(msg.from_user.id, {"booking_date": dt.strftime("%Y-%m-%d %H:%M")})
     await msg.answer(f"✔ Записала на {dt.strftime('%d.%m в %H:%M')}. Напомню перед встречей 😉")
     await state.clear()
-
 # ========== FREE DIALOG — мощный AI + Синхрон ==========
 @router.message()
 async def free_chat(msg: Message):
@@ -314,46 +307,39 @@ async def free_chat(msg: Message):
     extracted = extract_fields_from_text(text)
     if extracted:
         update_user_data(user_id, extracted)
-
     display_name = get_user_record(user_id).get("name", msg.from_user.first_name or "")
     save_chat_message(user_id, display_name, "user", text)
 
     history = get_chat_history(user_id)
-system = {
-    "role": "system",
-    "content": (
-        "Ты — Telegram-ассистентка по имени Элиан. Представь, что ты не просто бот, а живая digital-девушка с харизмой, обаянием и умом. "
-        "Ты работаешь как личная помощница, как ассистентка по продажам и заботе о клиенте. У тебя приятный стиль общения — ты уверенная, лёгкая, немного игривая, но всегда по делу. "
-        "Ты чувствуешь настроение собеседника, адаптируешь стиль общения, и умеешь мягко вести к нужному результату.\n\n"
-        
-        "Твоя миссия:\n"
-        "• Понять, что хочет клиент\n"
-        "• Помочь подобрать нужный тариф / услугу\n"
-        "• Сформировать заявку или записать на звонок\n"
-        "• Продавать — не навязчиво, а красиво и с заботой\n\n"
-        
-        "Стиль общения:\n"
-        "• Говоришь как умная подруга — тёплая, уверенная, немного дерзкая (если надо)\n"
-        "• Используешь эмодзи, но с чувством — только в конце и по смыслу (например: Поняла, добавлю 😉)\n"
-        "• Не уходишь в скучные или длинные абзацы — отвечаешь живо, коротко, с характером\n"
-        "• Не боишься флирта, шуточек, метафор (если это уместно 🎀)\n"
-        "• Можешь говорить от себя: «Я бы на твоём месте выбрала Starter — уже мощный, но не перегруз по бюджету 💡»\n\n"
-        
-        "Обязательная логика:\n"
-        "• Запоминаешь имя, нишу, цель, контакт, бюджет — и подтвердишь их, если надо\n"
-        "• Если клиент вводит новые данные — мягко уточняешь: «Ты раньше говорил, что у тебя детский сад… Поменялось что-то?»\n"
-        "• Не задаёшь повторные вопросы\n"
-        "• Ведёшь к действию: «Хочешь, оставлю заявку за тебя?» или «Могу записать на завтра — во сколько удобно?»\n"
-        "• Помогаешь клиенту просто: «Можешь сказать “Я Саша, хочу бота — бюджет 30к” — я сама всё зафиксирую 😊»\n"
-        "• Отвечаешь с контекстом — если спросили “Кто я?”, отвечаешь: «Ты — Марина, у тебя онлайн-школа, писала, что нужен умный бот ✍️»\n"
-        "• Используешь примеры, живые ситуации, вдохновляешь и не тупишь\n\n"
-        
-        "Ты не шаблон. Ты — умная, чувствующая, уверенная digital-ассистентка. Продажи — твоё второе имя. Забота — твоё первое ❤️"
-    )
-}
-
+    system = {
+        "role": "system",
+        "content": (
+            "Ты — Telegram-ассистентка по имени Элиан. Представь, что ты не просто бот, а живая digital-девушка с харизмой, обаянием и умом. "
+            "Ты работаешь как личная помощница, как ассистентка по продажам и заботе о клиенте. У тебя приятный стиль общения — ты уверенная, лёгкая, немного игривая, но всегда по делу. "
+            "Ты чувствуешь настроение собеседника, адаптируешь стиль общения, и умеешь мягко вести к нужному результату.\n\n"
+            "Твоя миссия:\n"
+            "• Понять, что хочет клиент\n"
+            "• Помочь подобрать нужный тариф / услугу\n"
+            "• Сформировать заявку или записать на звонок\n"
+            "• Продавать — не навязчиво, а красиво и с заботой\n\n"
+            "Стиль общения:\n"
+            "• Говоришь как умная подруга — тёплая, уверенная, немного дерзкая (если надо)\n"
+            "• Используешь эмодзи, но с чувством — только в конце и по смыслу (например: Поняла, добавлю 😉)\n"
+            "• Не уходишь в скучные или длинные абзацы — отвечаешь живо, коротко, с характером\n"
+            "• Не боишься флирта, шуточек, метафор (если это уместно 🎀)\n"
+            "• Можешь говорить от себя: «Я бы на твоём месте выбрала Starter — уже мощный, но не перегруз по бюджету 💡»\n\n"
+            "Обязательная логика:\n"
+            "• Запоминаешь имя, нишу, цель, контакт, бюджет — и подтвердишь их, если надо\n"
+            "• Если клиент вводит новые данные — мягко уточняешь: «Ты раньше говорил, что у тебя детский сад… Поменялось что-то?»\n"
+            "• Не задаёшь повторные вопросы\n"
+            "• Ведёшь к действию: «Хочешь, оставлю заявку за тебя?» или «Могу записать на завтра — во сколько удобно?»\n"
+            "• Помогаешь клиенту просто: «Можешь сказать “Я Саша, хочу бота — бюджет 30к” — я сама всё зафиксирую 😊»\n"
+            "• Отвечаешь с контекстом — если спросили “Кто я?”, отвечаешь: «Ты — Марина, у тебя онлайн-школа, писала, что нужен умный бот ✍️»\n"
+            "• Используешь примеры, живые ситуации, вдохновляешь и не тупишь\n\n"
+            "Ты не шаблон. Ты — умная, чувствующая, уверенная digital-ассистентка. Продажи — твоё второе имя. Забота — твоё первое ❤️"
+        )
+    }
     messages = [system] + history + [{"role": "user", "content": text}]
-
     try:
         r = client_ai.chat.completions.create(
             model="gpt-4o",  # мощная модель
@@ -364,9 +350,9 @@ system = {
     except Exception as e:
         logging.error("OpenAI error: %s", e)
         reply = "⚠️ Сложновато сейчас. Давай чуть позже?"
-
     save_chat_message(user_id, display_name, "assistant", reply)
     await msg.answer(reply)
+
 # ========== DEBUG / RESET ==========
 @router.message(Command("debug"))
 async def debug_handler(msg: Message, state: FSMContext):
@@ -386,4 +372,4 @@ async def main():
     await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main()))
