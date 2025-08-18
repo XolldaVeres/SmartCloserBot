@@ -1,4 +1,4 @@
-# main.py — SmartCloserBot (v. ready-to-sell, pro)
+# [ЧАСТЬ 1/4] main.py — SmartCloserBot (v. ready-to-sell, pro)
 import os, json, asyncio, re, logging
 from datetime import datetime
 from dotenv import load_dotenv
@@ -12,6 +12,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 from openai import OpenAI
 import gspread, pytz, dateparser
+from dateparser.search import search_dates
 
 # ========== ENV & BASE ==========
 load_dotenv()
@@ -55,7 +56,7 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
-# ========== HELPERS ==========
+# [ЧАСТЬ 2/4] HELPERS, ПАМЯТЬ, ВСПОМОГАТЕЛЬНОЕ
 def now_str():
     return datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
 
@@ -136,7 +137,28 @@ def get_chat_history(user_id: int, limit=20):
     except Exception as e:
         logging.error("get_chat_history error: %s", e)
     return []
-# ========== START / PRESENTATION ==========
+
+# --- Улучшенный парсинг даты/времени: понимает «15го», «завтра 15:00», «15.09 10», «15 сентября 2025 10:30», и т.д.
+def parse_user_datetime(raw: str):
+    try:
+        text = (raw or "").strip().lower()
+        # нормализуем «15го» → «15»
+        text = re.sub(r"(\d{1,2})\s*го\b", r"\1", text, flags=re.IGNORECASE)
+        settings = {
+            "PREFER_DATES_FROM": "future",
+            "DATE_ORDER": "DMY",
+            "RELATIVE_BASE": datetime.now(TZ),
+        }
+        dt = dateparser.parse(text, languages=["ru","en"], settings=settings)
+        if not dt:
+            found = search_dates(text, languages=["ru","en"], settings=settings)
+            if found and len(found):
+                dt = found[0][1]
+        return dt
+    except Exception as e:
+        logging.error("parse_user_datetime error: %s", e)
+        return None
+# [ЧАСТЬ 3/4] СЦЕНАРИИ / КНОПКИ / ПРЕЗЕНТАЦИИ / ТАРИФЫ
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
@@ -163,7 +185,6 @@ async def start_handler(msg: Message, state: FSMContext):
     else:
         await msg.answer(caption, reply_markup=main_keyboard)
 
-# ========== FEEDBACK / USE CASES / SERVICES ==========
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(call: CallbackQuery):
     media = []
@@ -173,7 +194,7 @@ async def feedback_handler(call: CallbackQuery):
             media.append(InputMediaPhoto(media=FSInputFile(p)))
     if media:
         await call.message.answer_media_group(media)
-        await call.message.answer("📸 Это реальные отзывы клиентов. Хочешь так же — нажми «Заявка»")
+        await call.message.answer("📸 Это реальные отзывы клиентов. Хочешь так же — нажми «Заявка».")
     else:
         await call.message.answer("⚠️ Отзывы не найдены — проверь папку /images/reviews")
 
@@ -195,161 +216,158 @@ async def use_cases(call: CallbackQuery):
 
 @router.callback_query(F.data == "services")
 async def services(call: CallbackQuery):
+    # Шутливая «морская» шкала — для простого понимания ценности
     text = (
-        "💰 <b>Тарифы — под разный бюджет и задачи:</b>\n\n"
-        "🔸 <b>LITE — от 15 000 ₽</b>\n"
-        "• Форма заявки • Память • Отзывы • Кнопки\n"
-        "• Визуал • Таблицы Google • Быстрый запуск\n\n"
-        "🔹 <b>STARTER — от 30 000 ₽</b>\n"
-        "• Всё из LITE\n"
-        "• + ИИ-диалог: бот сам отвечает и ведёт общение\n"
-        "• + Автоматическое извлечение фактов из чата\n"
-        "• + Ответы «Кто я?» по базе данных\n\n"
-        "🔶 <b>BUSINESS — от 50 000 ₽</b>\n"
-        "• Всё из STARTER\n"
-        "• + Онлайн-запись • Лимиты • Напоминания\n"
-        "• + Аналитика и контроль в таблицах\n\n"
-        "🟣 <b>PRO — от 75 000 ₽</b>\n"
-        "• Всё из BUSINESS\n"
-        "• + CRM, оплаты, админка\n"
-        "• + A/B скрипты, сегменты и автоворонки\n\n"
-        "🏆 <b>ULTIMATE — от 100 000 ₽</b>\n"
-        "• Максимальная адаптация\n"
-        "• + Продажник-бот с флиртом, юмором, доверием\n"
-        "• + Интеграции, кастом, доп. лид-магниты, рассылки\n\n"
-        "⚠️ Бюджет меньше? Напиши — подстроюсь под задачу."
+        "💰 <b>Тарифы — простым языком</b>\n\n"
+        "🟢 <b>Матрос — 15 000 ₽</b>\n"
+        "• Крепкий базовый бот: форма заявки, память, отзывы, кнопки\n"
+        "• Красивый визуал + таблицы Google\n"
+        "• Быстрый запуск — чтобы уже завтра пошли лиды\n\n"
+        "🔵 <b>Капитан — 30 000 ₽</b>\n"
+        "• Всё из Матроса\n"
+        "• + ИИ-диалог: сам отвечает, ведёт общение и уточняет факты\n"
+        "• + Ответ «Кто я?» по базе, умные подсказки\n\n"
+        "🟠 <b>Бизнес — 50 000 ₽</b>\n"
+        "• Всё из Капитана\n"
+        "• + Онлайн-запись, напоминания, лимиты\n"
+        "• + Расширенная аналитика в таблицах\n\n"
+        "🟣 <b>Адмирал — 75 000 ₽</b>\n"
+        "• Всё из Бизнеса\n"
+        "• + Интеграции (CRM/оплаты), мини-админка, сегменты\n"
+        "• + Сложные сценарии, A/B-скрипты\n\n"
+        "🏆 <b>Легенда — от 100 000 ₽</b>\n"
+        "• Максимальная кастомизация под нишу и обороты\n"
+        "• Продажник-бот с флиртом, юмором и доверием, автоворонки, рассылки\n\n"
+        "Если бюджет другой — скажи, подстроюсь и соберу лучшее под задачу 😉"
     )
     await call.message.answer(text)
+
 # ========== FORM (Заявка через диалог) ==========
 @router.callback_query(F.data == "start_form")
 async def callback_start_form(call: CallbackQuery, state: FSMContext):
-    await call.message.answer("✍️ Как тебя зовут? (например: Иван)")
+    await call.message.answer("✍️ Как тебя зовут? (например: Антон)")
     await state.set_state(Form.name)
 
 @router.message(Form.name)
 async def form_name(msg: Message, state: FSMContext):
-    await state.update_data(name=msg.text.strip())
-    update_user_data(msg.from_user.id, {"name": msg.text.strip()})
-    await msg.answer("🔎 Чем вы занимаетесь? (например: мебель, онлайн-школа)")
+    name = (msg.text or "").strip()
+    await state.update_data(name=name)
+    update_user_data(msg.from_user.id, {"name": name})
+    await msg.answer("🔎 В какой нише работаешь? (садик, мебель, онлайн-школа, бьюти, автосервис...)")
     await state.set_state(Form.niche)
 
 @router.message(Form.niche)
 async def form_niche(msg: Message, state: FSMContext):
-    await state.update_data(niche=msg.text.strip())
-    update_user_data(msg.from_user.id, {"niche": msg.text.strip()})
-    await msg.answer("🎯 Какая цель бота? (заявки, запись, автоматизация переписки)")
+    niche = (msg.text or "").strip()
+    await state.update_data(niche=niche)
+    update_user_data(msg.from_user.id, {"niche": niche})
+    await msg.answer("🎯 Какая цель? (заявки, онлайн-запись, автоматизация общения...)")
     await state.set_state(Form.goal)
 
 @router.message(Form.goal)
 async def form_goal(msg: Message, state: FSMContext):
-    await state.update_data(goal=msg.text.strip())
-    update_user_data(msg.from_user.id, {"goal": msg.text.strip()})
+    goal = (msg.text or "").strip()
+    await state.update_data(goal=goal)
+    update_user_data(msg.from_user.id, {"goal": goal})
     await msg.answer("🚀 Откуда трафик? (сайт, Instagram, реклама, рекомендации...)")
     await state.set_state(Form.traffic)
 
 @router.message(Form.traffic)
 async def form_traffic(msg: Message, state: FSMContext):
-    await state.update_data(traffic=msg.text.strip())
-    update_user_data(msg.from_user.id, {"traffic": msg.text.strip()})
-    await msg.answer("💰 Какой бюджет? (например: 20к, 50к)")
+    traffic = (msg.text or "").strip()
+    await state.update_data(traffic=traffic)
+    update_user_data(msg.from_user.id, {"traffic": traffic})
+    await msg.answer("💸 Какой ориентировочный бюджет? (например: 20к / 50к / 100к)")
     await state.set_state(Form.budget)
 
 @router.message(Form.budget)
 async def form_budget(msg: Message, state: FSMContext):
-    await state.update_data(budget=msg.text.strip())
-    update_user_data(msg.from_user.id, {"budget": msg.text.strip()})
-    await msg.answer("📲 Как с вами связаться? Номер, @ник или почта")
+    budget = (msg.text or "").strip()
+    await state.update_data(budget=budget)
+    update_user_data(msg.from_user.id, {"budget": budget})
+    await msg.answer("📲 Контакт для связи — телефон, @ник или почта")
     await state.set_state(Form.contact)
 
 @router.message(Form.contact)
 async def form_contact(msg: Message, state: FSMContext):
-    await state.update_data(contact=msg.text.strip())
+    contact = (msg.text or "").strip()
+    await state.update_data(contact=contact)
     data = await state.get_data()
-    update_user_data(msg.from_user.id, {"contact": msg.text.strip(), "has_applied": "✅"})
-    result = (
-        f"📩 <b>Новая заявка</b>\n\n"
-        f"👤 Имя: {data.get('name', '—')}\n"
-        f"🏷 Ниша: {data.get('niche', '—')}\n"
-        f"🎯 Цель: {data.get('goal', '—')}\n"
-        f"📲 Откуда трафик: {data.get('traffic', '—')}\n"
-        f"💰 Бюджет: {data.get('budget', '—')}\n"
-        f"☎ Контакт: {data.get('contact', '—')}\n"
-        f"🆔 ID: <code>{msg.from_user.id}</code>"
+    update_user_data(msg.from_user.id, {"contact": contact, "has_applied": "✅"})
+    text = (
+        "📩 <b>Новая заявка</b>\n\n"
+        f"👤 Имя: {data.get('name','—')}\n"
+        f"🏷 Ниша: {data.get('niche','—')}\n"
+        f"🎯 Цель: {data.get('goal','—')}\n"
+        f"📲 Трафик: {data.get('traffic','—')}\n"
+        f"💰 Бюджет: {data.get('budget','—')}\n"
+        f"📞 Контакт: {data.get('contact','—')}\n"
+        f"🆔 User ID: <code>{msg.from_user.id}</code>"
     )
     try:
         if OWNER_ID:
-            await bot.send_message(OWNER_ID, result)
+            await bot.send_message(OWNER_ID, text)
     except Exception as e:
         logging.error("owner notify error: %s", e)
-    await msg.answer("✅ Спасибо! Заявка записана. Если удобно — могу помочь с записью или консультацией.")
+    await msg.answer("✅ Спасибо! Заявка сохранена. Если хочешь — могу сразу записать на удобное время.")
     await state.clear()
-
-# ========== BOOKING (Запись) ==========
+# [ЧАСТЬ 4/4] БРОНЬ, СВОБОДНЫЙ ДИАЛОГ (ИИ), ДЕБАГ, ЗАПУСК
 @router.callback_query(F.data == "start_booking")
 async def start_booking(call: CallbackQuery, state: FSMContext):
-    await call.message.answer("📅 Напиши, когда удобно: «завтра 15:00», «5 сентября 10» и т.д.")
+    await call.message.answer("📅 Напиши дату и время в любом формате (например: «завтра 15:00», «15го 10», «15 сентября 2025 10:30», «15.09 10»)")
     await state.set_state(Form.booking)
 
 @router.message(Form.booking)
 async def booking_step(msg: Message, state: FSMContext):
-    dt = dateparser.parse(msg.text.strip(), settings={"PREFER_DATES_FROM": "future"})
+    dt = parse_user_datetime(msg.text)
     if not dt:
-        await msg.answer("⛔ Не поняла дату. Попробуй «завтра 16:00»")
+        await msg.answer("⛔ Не поняла дату. Примеры: «завтра 16:00», «15.09 10», «15 сентября 10:30».")
         return
     update_user_data(msg.from_user.id, {"booking_date": dt.strftime("%Y-%m-%d %H:%M")})
-    await msg.answer(f"✔ Записала на {dt.strftime('%d.%m в %H:%M')}. Напомню перед встречей 😉")
+    await msg.answer(f"✔ Записала на {dt.strftime('%d.%m.%Y в %H:%M')}. Ближе к дате напомню 😉")
     await state.clear()
-# ========== FREE DIALOG — мощный AI + Синхрон ==========
+
+# ========== FREE DIALOG — мощный AI + синхронизация фактов ==========
 @router.message()
 async def free_chat(msg: Message):
     user_id = msg.from_user.id
     text = msg.text or ""
-    extracted = extract_fields_from_text(text)
-    if extracted:
-        update_user_data(user_id, extracted)
+
+    # 1) сохраним как есть для истории
     display_name = get_user_record(user_id).get("name", msg.from_user.first_name or "")
     save_chat_message(user_id, display_name, "user", text)
 
+    # 2) извлечём факты и сразу обновим «Общая» (приоритет чата = актуальное)
+    extracted = extract_fields_from_text(text)
+    if extracted:
+        update_user_data(user_id, extracted)
+        # если человек назвал имя в чате — обращаемся так прямо сейчас
+        if "name" in extracted:
+            display_name = extracted["name"]
+
+    # 3) контекст из истории для умных ответов
     history = get_chat_history(user_id)
     system = {
         "role": "system",
         "content": (
-            "Ты — Telegram-ассистентка по имени Элиан. Представь, что ты не просто бот, а живая digital-девушка с харизмой, обаянием и умом. "
-            "Ты работаешь как личная помощница, как ассистентка по продажам и заботе о клиенте. У тебя приятный стиль общения — ты уверенная, лёгкая, немного игривая, но всегда по делу. "
-            "Ты чувствуешь настроение собеседника, адаптируешь стиль общения, и умеешь мягко вести к нужному результату.\n\n"
-            "Твоя миссия:\n"
-            "• Понять, что хочет клиент\n"
-            "• Помочь подобрать нужный тариф / услугу\n"
-            "• Сформировать заявку или записать на звонок\n"
-            "• Продавать — не навязчиво, а красиво и с заботой\n\n"
-            "Стиль общения:\n"
-            "• Говоришь как умная подруга — тёплая, уверенная, немного дерзкая (если надо)\n"
-            "• Используешь эмодзи, но с чувством — только в конце и по смыслу (например: Поняла, добавлю 😉)\n"
-            "• Не уходишь в скучные или длинные абзацы — отвечаешь живо, коротко, с характером\n"
-            "• Не боишься флирта, шуточек, метафор (если это уместно 🎀)\n"
-            "• Можешь говорить от себя: «Я бы на твоём месте выбрала Starter — уже мощный, но не перегруз по бюджету 💡»\n\n"
-            "Обязательная логика:\n"
-            "• Запоминаешь имя, нишу, цель, контакт, бюджет — и подтвердишь их, если надо\n"
-            "• Если клиент вводит новые данные — мягко уточняешь: «Ты раньше говорил, что у тебя детский сад… Поменялось что-то?»\n"
-            "• Не задаёшь повторные вопросы\n"
-            "• Ведёшь к действию: «Хочешь, оставлю заявку за тебя?» или «Могу записать на завтра — во сколько удобно?»\n"
-            "• Помогаешь клиенту просто: «Можешь сказать “Я Саша, хочу бота — бюджет 30к” — я сама всё зафиксирую 😊»\n"
-            "• Отвечаешь с контекстом — если спросили “Кто я?”, отвечаешь: «Ты — Марина, у тебя онлайн-школа, писала, что нужен умный бот ✍️»\n"
-            "• Используешь примеры, живые ситуации, вдохновляешь и не тупишь\n\n"
-            "Ты не шаблон. Ты — умная, чувствующая, уверенная digital-ассистентка. Продажи — твоё второе имя. Забота — твоё первое ❤️"
+            "Ты — Telegram-ассистентка по имени Элиан. Представь, что ты не просто бот, а живая digital-девушка с харизмой и умом. "
+            "Говоришь коротко, тепло и по делу, используешь эмодзи к месту (в конце фразы). "
+            "Помнишь имя, нишу, бюджет, контакт. Если пользователь вводит новые данные — мягко уточни и веди к действию "
+            "(заявка/запись), без навязчивости. Отвечай с контекстом. Можно слегка флиртовать и шутить, если уместно 🎀."
         )
     }
     messages = [system] + history + [{"role": "user", "content": text}]
     try:
         r = client_ai.chat.completions.create(
-            model="gpt-4o",  # мощная модель
+            model="gpt-4o",
             messages=messages,
             temperature=0.8
         )
         reply = (r.choices[0].message.content or "").strip()
     except Exception as e:
         logging.error("OpenAI error: %s", e)
-        reply = "⚠️ Сложновато сейчас. Давай чуть позже?"
+        reply = "⚠️ Немного перегружена. Давай повторим позже?"
+
     save_chat_message(user_id, display_name, "assistant", reply)
     await msg.answer(reply)
 
@@ -358,13 +376,15 @@ async def free_chat(msg: Message):
 async def debug_handler(msg: Message, state: FSMContext):
     record = get_user_record(msg.from_user.id)
     session = await state.get_data()
-    await msg.answer(f"🧠 <b>Память в 'Общая':</b>\n{json.dumps(record, ensure_ascii=False, indent=2)}\n\n"
-                     f"🧩 <b>FSM-состояние:</b>\n{session}")
+    await msg.answer(
+        f"🧠 <b>Память в 'Общая':</b>\n{json.dumps(record, ensure_ascii=False, indent=2)}\n\n"
+        f"🧩 <b>FSM-состояние:</b>\n{session}"
+    )
 
 @router.message(Command("reset"))
 async def reset_handler(msg: Message, state: FSMContext):
     await state.clear()
-    await msg.answer("🔄 Сбросила сессию. Можно начать заново!")
+    await msg.answer("🔄 Ок, сессию обнулила. Можно начать заново!")
 
 # ========== LAUNCH ==========
 async def main():
@@ -372,4 +392,4 @@ async def main():
     await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
 
 if __name__ == "__main__":
-    asyncio.run(main()))
+    asyncio.run(main())
