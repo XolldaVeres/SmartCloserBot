@@ -1,4 +1,4 @@
-# [ЧАСТЬ 1/4] main.py — SmartCloserBot (v. ready-to-sell, pro, sync+context)
+# [ЧАСТЬ 1/4] main.py — SmartCloserBot (v. ready-to-sell, pro, sync+context+tone)
 import os, json, asyncio, re, logging
 from datetime import datetime
 from dotenv import load_dotenv
@@ -56,7 +56,7 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
-# [ЧАСТЬ 2/4] HELPERS, ПАМЯТЬ, СИНХРОНИЗАЦИЯ ДАННЫХ (Общая ↔ Чат)
+# [ЧАСТЬ 2/4] HELPERS, ПАМЯТЬ, СИНХРОНИЗАЦИЯ ДАННЫХ (Общая ↔ Чат), ПАРСИНГ ДАТ
 def now_str():
     return datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
 
@@ -68,11 +68,11 @@ def find_row(sheet_ws, col_index, value):
     return None
 
 def get_headers():
-    # добавили pending_changes и extras для гибкой эволюции профиля
+    # расширили под гибкий профиль
     return [
         "id","name","niche","goal","traffic","budget","contact",
         "booking_date","has_applied","created_at","updated_at",
-        "pending_changes","extras"
+        "pending_changes","extras","hobby"
     ]
 
 def _ensure_headers():
@@ -81,7 +81,6 @@ def _ensure_headers():
     if not headers:
         sheet_data.insert_row(base, 1)
         return base
-    # добиваем недостающие колонки справа
     missing = [h for h in base if h not in headers]
     if missing:
         headers = headers + missing
@@ -92,14 +91,13 @@ def get_user_record(user_id: int) -> dict:
     try:
         headers = _ensure_headers()
         for row in sheet_data.get_all_values()[1:]:
-            if len(row) == 0: 
+            if len(row) == 0:
                 continue
             rid = row[0] if len(row) > 0 else ""
             if str(rid) == str(user_id):
-                # выравниваем до ширины headers
                 row += [""] * (len(headers) - len(row))
                 rec = dict(zip(headers, row))
-                # нормализуем pending_changes / extras
+                # нормализуем JSON-поля
                 for fld in ("pending_changes","extras"):
                     if rec.get(fld):
                         try:
@@ -149,12 +147,13 @@ def extract_fields_from_text(text: str) -> dict:
         "goal": r"(хочу|нужен|ищу).{0,60}(бот|автоматизац|заявк|продаж|лид)",
         "traffic": r"(instagram|инста|сайт|таргет|реклама|рекламы|холодн|трафик|seo|контекст)",
         "budget": r"(?:до|в районе|около|бюджет|~|≈)\s*([\d\s]{2,7}\s?к?)",
-        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
+        "contact": r"@[\w\d_]{4,}|\+7\d{10}|\d{10}|[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+",
+        "hobby": r"(?:хобби|люблю|интересуюсь)\s*[:\-]?\s*([^\n,.]+)"
     }
     for key, pattern in patterns.items():
         m = re.search(pattern, text, re.IGNORECASE)
         if m:
-            result[key] = (m.group(1) if key in ("name","budget") else m.group(0)).strip()
+            result[key] = (m.group(1) if key in ("name","budget","hobby") else m.group(0)).strip()
     return result
 
 def save_chat_message(user_id: int, display_name: str, role: str, text: str):
@@ -172,7 +171,19 @@ def get_chat_history(user_id: int, limit=20):
         logging.error("get_chat_history error: %s", e)
     return []
 
-# --- Улучшенный парсинг даты/времени: понимает «15го», «завтра 15:00», «15.09 10», «15 сентября 2025 10:30» и т.д.
+# --- проверка, присутствует ли компонент времени в исходной фразе
+def has_time_component(raw: str) -> bool:
+    t = (raw or "").lower()
+    # hh:mm или hh.mm
+    if re.search(r"\b(\d{1,2})[:.](\d{2})\b", t):
+        return True
+    # «в 10» / «к 9» / «на 18»
+    if re.search(r"\b(в|к|на)\s*\d{1,2}\b", t):
+        return True
+    # словесное «полдень», «полночь», «утро», «вечер» — считаем как отсутствие точного времени
+    return False
+
+# --- Улучшенный парсинг даты/времени: понимает «15го», «завтра 15:00», «15.09 10», «15 сентября 2025 10:30»
 def parse_user_datetime(raw: str):
     try:
         text = (raw or "").strip().lower()
@@ -187,13 +198,13 @@ def parse_user_datetime(raw: str):
             found = search_dates(text, languages=["ru","en"], settings=settings)
             if found and len(found):
                 dt = found[0][1]
-        return dt
+        return dt, has_time_component(raw)
     except Exception as e:
         logging.error("parse_user_datetime error: %s", e)
-        return None
+        return None, False
 
 # --- Синхронизация фактов: выявляем конфликты и/или дополняем профиль
-PROFILE_KEYS = ["name","niche","goal","traffic","budget","contact","booking_date"]
+PROFILE_KEYS = ["name","niche","goal","traffic","budget","contact","booking_date","hobby"]
 
 def compute_conflicts(existing: dict, incoming: dict):
     conflicts = {}
@@ -206,8 +217,7 @@ def compute_conflicts(existing: dict, incoming: dict):
 
 def apply_pending_if_confirmed(user_id: int, record: dict, user_text: str):
     """
-    Простая логика подтверждения: если в тексте есть «обнови», «да», «верно», «подтверждаю/подтверди», «ок/okay/окей», 
-    заливаем pending_changes в профиль и очищаем pending.
+    Подтверждение обновлений: «обнови/да/верно/подтверждаю/ок/окей» → вливаем pending_changes в профиль.
     """
     if not record or not record.get("pending_changes"):
         return False
@@ -215,10 +225,24 @@ def apply_pending_if_confirmed(user_id: int, record: dict, user_text: str):
     if re.search(r"\b(обнови|обновляем|обновлять|да|верно|подтверждаю|подтверди|ок|okay|окей|принято)\b", t):
         updates = record.get("pending_changes", {})
         if isinstance(updates, dict) and updates:
-            # применяем
             to_set = {**updates, "pending_changes": {}}
             update_user_data(user_id, to_set)
             return True
+    return False
+
+# --- Валидация контакта: не принимаем короткие цифры «838252» как номер
+def is_valid_contact(value: str) -> bool:
+    if not value:
+        return False
+    v = value.strip()
+    if re.fullmatch(r"@[\w\d_]{4,}", v):
+        return True
+    if re.fullmatch(r"\+7\d{10}", v):
+        return True
+    if re.fullmatch(r"\d{10}", v):
+        return True
+    if re.fullmatch(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", v):
+        return True
     return False
 # [ЧАСТЬ 3/4] СЦЕНАРИИ / КНОПКИ / ПРЕЗЕНТАЦИЯ / ТАРИФЫ / ФОРМЫ
 @router.message(Command("start"))
@@ -352,6 +376,9 @@ async def form_budget(msg: Message, state: FSMContext):
 @router.message(Form.contact)
 async def form_contact(msg: Message, state: FSMContext):
     contact = (msg.text or "").strip()
+    if not is_valid_contact(contact):
+        await msg.answer("⛔ Похоже, контакта не хватает. Пришли, пожалуйста, @ник, телефон (+7XXXXXXXXXX) или почту ✉️")
+        return
     await state.update_data(contact=contact)
     data = await state.get_data()
     update_user_data(msg.from_user.id, {"contact": contact, "has_applied": "✅"})
@@ -372,81 +399,77 @@ async def form_contact(msg: Message, state: FSMContext):
         logging.error("owner notify error: %s", e)
     await msg.answer("✅ Спасибо! Заявка сохранена. Если хочешь — могу сразу записать на удобное время.")
     await state.clear()
-# [ЧАСТЬ 4/4] БРОНЬ, СВОБОДНЫЙ ДИАЛОГ (ИИ с ПОЛНЫМ ПРОМПТОМ ЭЛИАН), ДЕБАГ, ЗАПУСК
+# [ЧАСТЬ 4/4] БРОНЬ (строгая), СВОБОДНЫЙ ДИАЛОГ (ПОЛНЫЙ ПРОМПТ), ДЕБАГ, ЗАПУСК
 @router.callback_query(F.data == "start_booking")
 async def start_booking(call: CallbackQuery, state: FSMContext):
-    await call.message.answer("📅 Напиши дату и время в любом формате (например: «завтра 15:00», «15го 10», «15 сентября 2025 10:30», «15.09 10»)")
+    await call.message.answer("📅 Напиши дату и время (например: «завтра 15:00», «15.09 10», «15 сентября 2025 10:30»)")
     await state.set_state(Form.booking)
 
 @router.message(Form.booking)
 async def booking_step(msg: Message, state: FSMContext):
-    dt = parse_user_datetime(msg.text)
+    dt, has_time = parse_user_datetime(msg.text)
     if not dt:
         await msg.answer("⛔ Не поняла дату. Примеры: «завтра 16:00», «15.09 10», «15 сентября 10:30».")
+        return
+    if not has_time:
+        await msg.answer("Поняла дату, а время укажи тоже, пожалуйста (например: 10:00 или 18:30) ⏰")
         return
     update_user_data(msg.from_user.id, {"booking_date": dt.strftime("%Y-%m-%d %H:%M")})
     await msg.answer(f"✔ Записала на {dt.strftime('%d.%m.%Y в %H:%M')}. Ближе к дате напомню 😉")
     await state.clear()
 
-# ========== FREE DIALOG — синхрон профиля, конфликты, подтверждение ==========
+# ========== FREE DIALOG — синхрон профиля, конфликты, подтверждение, стиль ==========
 @router.message()
 async def free_chat(msg: Message):
     user_id = msg.from_user.id
     text = msg.text or ""
 
-    # 1) сохраним как есть для истории
+    # 1) сохраним вход
     record = get_user_record(user_id)
     display_name = record.get("name") or (msg.from_user.first_name or "")
     save_chat_message(user_id, display_name, "user", text)
 
-    # 1.1) если есть pending_changes и пользователь подтверждает — применим
+    # 1.1) применим pending при подтверждении
     applied = apply_pending_if_confirmed(user_id, record, text)
     if applied:
-        record = get_user_record(user_id)  # перезагрузим после применения
+        record = get_user_record(user_id)
 
-    # 2) извлечём факты из текста
+    # 2) извлечение фактов
     extracted = extract_fields_from_text(text)
 
-    # 3) считаем конфликты и собираем pending_changes
+    # 3) конфликты и обновления
     pending = record.get("pending_changes", {}) if record else {}
     conflicts = {}
     if extracted:
         conflicts = compute_conflicts(record, extracted)
-        # непротиворечивые — применяем сразу
         direct_updates = {}
         for k, v in extracted.items():
-            if k in PROFILE_KEYS:
-                if k not in conflicts:
-                    direct_updates[k] = v
+            if k in PROFILE_KEYS and k not in conflicts:
+                direct_updates[k] = v
         if direct_updates:
             update_user_data(user_id, direct_updates)
 
-        # конфликты — в pending_changes, не перетираем профиль
         if conflicts:
             proposal = pending.copy() if isinstance(pending, dict) else {}
             for k, diff in conflicts.items():
                 proposal[k] = diff["new"]
             update_user_data(user_id, {"pending_changes": proposal})
-            record = get_user_record(user_id)  # обновим локально
+            record = get_user_record(user_id)
 
-        # если человек назвал новое имя — сразу обновим display_name для ответа
         if "name" in extracted and "name" not in conflicts:
             display_name = extracted["name"]
 
-    # 4) соберём профиль для контекста
+    # 4) профиль → контекст
     record = get_user_record(user_id) if not record else record
     profile_parts = []
-    for key in ["name","niche","goal","traffic","budget","contact","booking_date"]:
+    for key in ["name","niche","goal","traffic","budget","contact","booking_date","hobby"]:
         val = (record or {}).get(key)
         if val:
             profile_parts.append(f"{key}: {val}")
 
-    # 4.1) сформируем список конфликтов для мягкого уточнения
     conflicts_text = ""
     if conflicts:
-        lines = []
-        for k, diff in conflicts.items():
-            lines.append(f"{k}: было «{diff['old']}», сейчас «{diff['new']}». Обновить?")
+        lines = [f"{k}: было «{diff['old']}», сейчас «{diff['new']}». Обновить?" for k, diff in conflicts.items()]
         conflicts_text = "Возможные обновления профиля: " + " | ".join(lines)
 
     # 5) ПОЛНЫЙ ПРОМПТ ЭЛИАН — НЕ сокращаем
@@ -473,17 +496,18 @@ async def free_chat(msg: Message):
         )
     }
 
-    # 6) Вставим профиль и потенциальные обновления как контекст ассистента
+    # 6) доп. контекст: профиль, пэндинги, лёгкий «voice booster» для шутливого тона
     context_msgs = []
     if profile_parts:
         context_msgs.append({"role": "assistant", "content": "Контекст профиля клиента: " + "; ".join(profile_parts)})
     if record and record.get("pending_changes"):
-        # отобразим, что именно ожидает подтверждения
         pend_list = [f"{k} → «{v}»" for k, v in record.get("pending_changes", {}).items()]
         if pend_list:
             context_msgs.append({"role": "assistant", "content": "Ожидающие подтверждения изменения профиля: " + "; ".join(pend_list)})
     if conflicts_text:
         context_msgs.append({"role": "assistant", "content": conflicts_text + " Ответь кратко и тепло, попроси подтвердить нужные изменения."})
+    # легкий бустер стиля — не меняет системный промпт
+    context_msgs.append({"role": "assistant", "content": "Стиль: добавляй лёгкие шутки и метафоры по делу, держи высокий визуал текста, эмодзи ставь к месту и в конце фраз. 😉"})
 
     history = get_chat_history(user_id)
     messages = [system] + context_msgs + history + [{"role": "user", "content": text}]
@@ -507,7 +531,6 @@ async def free_chat(msg: Message):
 async def debug_handler(msg: Message, state: FSMContext):
     record = get_user_record(msg.from_user.id)
     session = await state.get_data()
-    # приводим JSON-поля к строке для наглядности
     rec_copy = dict(record) if record else {}
     if isinstance(rec_copy.get("pending_changes"), dict):
         rec_copy["pending_changes"] = json.dumps(rec_copy["pending_changes"], ensure_ascii=False, indent=2)
