@@ -1,4 +1,4 @@
-# [ЧАСТЬ 1/4] main.py — SmartCloserBot (v. ready-to-sell, pro, sync+context+tone)
+# [ЧАСТЬ 1/4] main.py — SmartCloserBot (pro, sync+context+anti-template+robust-booking)
 import os, json, asyncio, re, logging
 from datetime import datetime
 from dotenv import load_dotenv
@@ -46,7 +46,7 @@ class Form(StatesGroup):
     traffic = State()
     budget = State()
     contact = State()
-    booking = State()
+    booking = State()  # внутри booking будем использовать буфер pending_date/pending_time в FSM
 
 # ========== UI ==========
 main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -56,7 +56,7 @@ main_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="💰 Услуги и цены", callback_data="services")],
     [InlineKeyboardButton(text="📍 Где применяется", callback_data="use_cases")]
 ])
-# [ЧАСТЬ 2/4] HELPERS, ПАМЯТЬ, СИНХРОНИЗАЦИЯ ДАННЫХ (Общая ↔ Чат), ПАРСИНГ ДАТ
+# [ЧАСТЬ 2/4] HELPERS, ПАМЯТЬ, СИНХРОНИЗАЦИЯ, ПАРСИНГ ДАТ (robust), АНТИ-ШАБЛОН СТИЛЯ
 def now_str():
     return datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
 
@@ -68,7 +68,6 @@ def find_row(sheet_ws, col_index, value):
     return None
 
 def get_headers():
-    # расширили под гибкий профиль
     return [
         "id","name","niche","goal","traffic","budget","contact",
         "booking_date","has_applied","created_at","updated_at",
@@ -97,7 +96,6 @@ def get_user_record(user_id: int) -> dict:
             if str(rid) == str(user_id):
                 row += [""] * (len(headers) - len(row))
                 rec = dict(zip(headers, row))
-                # нормализуем JSON-поля
                 for fld in ("pending_changes","extras"):
                     if rec.get(fld):
                         try:
@@ -171,66 +169,7 @@ def get_chat_history(user_id: int, limit=20):
         logging.error("get_chat_history error: %s", e)
     return []
 
-# --- проверка, присутствует ли компонент времени в исходной фразе
-def has_time_component(raw: str) -> bool:
-    t = (raw or "").lower()
-    # hh:mm или hh.mm
-    if re.search(r"\b(\d{1,2})[:.](\d{2})\b", t):
-        return True
-    # «в 10» / «к 9» / «на 18»
-    if re.search(r"\b(в|к|на)\s*\d{1,2}\b", t):
-        return True
-    # словесное «полдень», «полночь», «утро», «вечер» — считаем как отсутствие точного времени
-    return False
-
-# --- Улучшенный парсинг даты/времени: понимает «15го», «завтра 15:00», «15.09 10», «15 сентября 2025 10:30»
-def parse_user_datetime(raw: str):
-    try:
-        text = (raw or "").strip().lower()
-        text = re.sub(r"(\d{1,2})\s*го\b", r"\1", text, flags=re.IGNORECASE)
-        settings = {
-            "PREFER_DATES_FROM": "future",
-            "DATE_ORDER": "DMY",
-            "RELATIVE_BASE": datetime.now(TZ),
-        }
-        dt = dateparser.parse(text, languages=["ru","en"], settings=settings)
-        if not dt:
-            found = search_dates(text, languages=["ru","en"], settings=settings)
-            if found and len(found):
-                dt = found[0][1]
-        return dt, has_time_component(raw)
-    except Exception as e:
-        logging.error("parse_user_datetime error: %s", e)
-        return None, False
-
-# --- Синхронизация фактов: выявляем конфликты и/или дополняем профиль
-PROFILE_KEYS = ["name","niche","goal","traffic","budget","contact","booking_date","hobby"]
-
-def compute_conflicts(existing: dict, incoming: dict):
-    conflicts = {}
-    for k, v in incoming.items():
-        if k in PROFILE_KEYS:
-            old = (existing or {}).get(k)
-            if old and str(old).strip() and str(old).strip() != str(v).strip():
-                conflicts[k] = {"old": old, "new": v}
-    return conflicts
-
-def apply_pending_if_confirmed(user_id: int, record: dict, user_text: str):
-    """
-    Подтверждение обновлений: «обнови/да/верно/подтверждаю/ок/окей» → вливаем pending_changes в профиль.
-    """
-    if not record or not record.get("pending_changes"):
-        return False
-    t = (user_text or "").lower()
-    if re.search(r"\b(обнови|обновляем|обновлять|да|верно|подтверждаю|подтверди|ок|okay|окей|принято)\b", t):
-        updates = record.get("pending_changes", {})
-        if isinstance(updates, dict) and updates:
-            to_set = {**updates, "pending_changes": {}}
-            update_user_data(user_id, to_set)
-            return True
-    return False
-
-# --- Валидация контакта: не принимаем короткие цифры «838252» как номер
+# ========= ВАЛИДАЦИЯ КОНТАКТА =========
 def is_valid_contact(value: str) -> bool:
     if not value:
         return False
@@ -244,7 +183,86 @@ def is_valid_contact(value: str) -> bool:
     if re.fullmatch(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", v):
         return True
     return False
-# [ЧАСТЬ 3/4] СЦЕНАРИИ / КНОПКИ / ПРЕЗЕНТАЦИЯ / ТАРИФЫ / ФОРМЫ
+
+# ========= ДАТЫ/ВРЕМЯ: ДЕТЕКТОРЫ КОМПОНЕНТОВ =========
+WEEKDAYS = "понедельник|вторник|среду|среда|четверг|пятницу|пятница|субботу|суббота|воскресенье|воскресенье".split("|")
+MONTHS = "январ|феврал|март|апрел|ма[ея]|июн|июл|август|сентябр|октябр|ноябр|декабр".split("|")
+
+def has_time_component(raw: str) -> bool:
+    t = (raw or "").lower()
+    if re.search(r"\b(\d{1,2})[:.](\d{2})\b", t):  # 10:30 или 10.30
+        return True
+    if re.search(r"\b(в|к|на)\s*\d{1,2}(\s*час(а|ов)?)?\b", t):  # в 10 / к 9
+        return True
+    return False
+
+def has_date_component(raw: str) -> bool:
+    t = (raw or "").lower()
+    if re.search(r"\b(сегодня|завтра|послезавтра|посл[её]-?завтра)\b", t):
+        return True
+    if re.search(r"\bчерез\s+\d+\s+(д(ень|ня|ней)|недел(ю|и|ь)|месяц|месяца|месяцев)\b", t):
+        return True
+    if any(w in t for w in WEEKDAYS):
+        return True
+    if any(re.search(m, t) for m in MONTHS):
+        return True
+    if re.search(r"\b\d{1,2}([./-]\d{1,2})?([./-]\d{2,4})?\b", t):  # 12, 12.09, 12/09/2025
+        return True
+    return False
+
+# ========= ПАРСИНГ ДАТЫ/ВРЕМЕНИ С РЕЗУЛЬТАТОМ И ФЛАГАМИ =========
+def parse_user_datetime(raw: str):
+    """
+    Возвращает (dt, has_date, has_time).
+    dt может быть None, если парсер не справился.
+    Мы отдельно считаем has_date/has_time из исходной фразы, чтобы не полагаться на «сегодня по умолчанию».
+    """
+    try:
+        text = (raw or "").strip().lower()
+        text = re.sub(r"(\d{1,2})\s*го\b", r"\1", text, flags=re.IGNORECASE)
+        settings = {
+            "PREFER_DATES_FROM": "future",
+            "DATE_ORDER": "DMY",
+            "RELATIVE_BASE": datetime.now(TZ),
+        }
+        dt = dateparser.parse(text, languages=["ru","en"], settings=settings)
+        return dt, has_date_component(raw), has_time_component(raw)
+    except Exception as e:
+        logging.error("parse_user_datetime error: %s", e)
+        return None, has_date_component(raw), has_time_component(raw)
+
+# ========= СИНХРОНИЗАЦИЯ ПРОФИЛЯ / КОНФЛИКТЫ =========
+PROFILE_KEYS = ["name","niche","goal","traffic","budget","contact","booking_date","hobby"]
+
+def compute_conflicts(existing: dict, incoming: dict):
+    conflicts = {}
+    for k, v in incoming.items():
+        if k in PROFILE_KEYS:
+            old = (existing or {}).get(k)
+            if old and str(old).strip() and str(old).strip() != str(v).strip():
+                conflicts[k] = {"old": old, "new": v}
+    return conflicts
+
+def apply_pending_if_confirmed(user_id: int, record: dict, user_text: str):
+    if not record or not record.get("pending_changes"):
+        return False
+    t = (user_text or "").lower()
+    if re.search(r"\b(обнови|обновляем|обновлять|да|верно|подтверждаю|подтверди|ок|okay|окей|принято)\b", t):
+        updates = record.get("pending_changes", {})
+        if isinstance(updates, dict) and updates:
+            to_set = {**updates, "pending_changes": {}}
+            update_user_data(user_id, to_set)
+            return True
+    return False
+
+# ========= АНТИ-ШАБЛОН — короткие правила вариативности (НЕ заменяют основной промпт) =========
+def style_nudge():
+    return (
+        "Стиль ответа: будь естественной и разнообразной. Избегай одного и того же шаблона. "
+        "Держи 2–5 коротких предложений; иногда 1 абзац, иногда 2. "
+        "Можешь чередовать: мини-совет, 2–3 варианта, уточняющий вопрос. Эмодзи ставь к месту, в конце фразы. 😉"
+    )
+# [ЧАСТЬ 3/4] СЦЕНАРИИ / КНОПКИ / ТАРИФЫ / ФОРМЫ / БРОНЬ (ROBUST SLOT FILLING)
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
@@ -399,45 +417,82 @@ async def form_contact(msg: Message, state: FSMContext):
         logging.error("owner notify error: %s", e)
     await msg.answer("✅ Спасибо! Заявка сохранена. Если хочешь — могу сразу записать на удобное время.")
     await state.clear()
-# [ЧАСТЬ 4/4] БРОНЬ (строгая), СВОБОДНЫЙ ДИАЛОГ (ПОЛНЫЙ ПРОМПТ), ДЕБАГ, ЗАПУСК
+
+# ========== BOOKING (РОБОСТ ЛОГИКА С БУФЕРОМ ДАТЫ/ВРЕМЕНИ) ==========
 @router.callback_query(F.data == "start_booking")
 async def start_booking(call: CallbackQuery, state: FSMContext):
-    await call.message.answer("📅 Напиши дату и время (например: «завтра 15:00», «15.09 10», «15 сентября 2025 10:30»)")
+    await state.update_data(pending_date=None, pending_time=None)
+    await call.message.answer("📅 Напиши дату и время (например: «завтра 15:00», «послезавтра 10», «15.09 10:30», «через две недели 12:00»)")
     await state.set_state(Form.booking)
 
 @router.message(Form.booking)
 async def booking_step(msg: Message, state: FSMContext):
-    dt, has_time = parse_user_datetime(msg.text)
-    if not dt:
-        await msg.answer("⛔ Не поняла дату. Примеры: «завтра 16:00», «15.09 10», «15 сентября 10:30».")
+    user_id = msg.from_user.id
+    raw = msg.text or ""
+    dt, has_date, has_time = parse_user_datetime(raw)
+    data = await state.get_data()
+    p_date = data.get("pending_date")
+    p_time = data.get("pending_time")
+
+    # Если пользователь дал и дату и время в одном сообщении — фиксируем сразу
+    if dt and has_date and has_time:
+        update_user_data(user_id, {"booking_date": dt.strftime("%Y-%m-%d %H:%M")})
+        await msg.answer(f"✔ Записала на {dt.strftime('%d.%m.%Y в %H:%M')}. Ближе к дате напомню 😉")
+        await state.clear()
         return
-    if not has_time:
+
+    # Если есть только дата — спросим время и запомним дату в буфер
+    if dt and has_date and not has_time:
+        await state.update_data(pending_date=dt.strftime("%Y-%m-%d"))
         await msg.answer("Поняла дату, а время укажи тоже, пожалуйста (например: 10:00 или 18:30) ⏰")
         return
-    update_user_data(msg.from_user.id, {"booking_date": dt.strftime("%Y-%m-%d %H:%M")})
-    await msg.answer(f"✔ Записала на {dt.strftime('%d.%m.%Y в %H:%M')}. Ближе к дате напомню 😉")
-    await state.clear()
 
-# ========== FREE DIALOG — синхрон профиля, конфликты, подтверждение, стиль ==========
+    # Если есть только время — если ранее уже есть дата в буфере, объединяем; иначе попросим дату
+    if has_time and not has_date:
+        if p_date:
+            # соберём datetime из буфера даты + этого времени
+            tmatch = re.search(r"(\d{1,2})[:.](\d{2})", raw)
+            if tmatch:
+                hh, mm = tmatch.group(1), tmatch.group(2)
+            else:
+                # «в 10» → 10:00
+                tmatch2 = re.search(r"\b(в|к|на)\s*(\d{1,2})\b", raw)
+                hour = tmatch2.group(2) if tmatch2 else "10"
+                hh, mm = hour, "00"
+            try:
+                dt_final = datetime.strptime(f"{p_date} {hh}:{mm}", "%Y-%m-%d %H:%M")
+                dt_final = TZ.localize(dt_final).astimezone(TZ).replace(tzinfo=None)
+            except Exception:
+                dt_final = None
+            if dt_final:
+                update_user_data(user_id, {"booking_date": dt_final.strftime("%Y-%m-%d %H:%M")})
+                await msg.answer(f"✔ Записала на {dt_final.strftime('%d.%m.%Y в %H:%M')}. Ближе к дате напомню 😉")
+                await state.clear()
+                return
+        # буфера нет — попросим дату
+        await msg.answer("Поняла время, а дату тоже назови, пожалуйста (например: завтра / 15.09 / через две недели) 📅")
+        return
+
+    # Ничего уверенно не узнали — уточняем оба компонента
+    await msg.answer("Чтобы записать, нужна дата и время. Примеры: «завтра 15:00», «15.09 10», «через две недели 12:00».")
+# [ЧАСТЬ 4/4] СВОБОДНЫЙ ДИАЛОГ (ЭЛИАН — ПОЛНЫЙ ПРОМПТ), ДЕБАГ, ЗАПУСК
 @router.message()
 async def free_chat(msg: Message):
     user_id = msg.from_user.id
     text = msg.text or ""
 
-    # 1) сохраним вход
+    # История и профиль
     record = get_user_record(user_id)
     display_name = record.get("name") or (msg.from_user.first_name or "")
     save_chat_message(user_id, display_name, "user", text)
 
-    # 1.1) применим pending при подтверждении
+    # Применим pending при подтверждении
     applied = apply_pending_if_confirmed(user_id, record, text)
     if applied:
         record = get_user_record(user_id)
 
-    # 2) извлечение фактов
+    # Извлечём факты и синхронизируем
     extracted = extract_fields_from_text(text)
-
-    # 3) конфликты и обновления
     pending = record.get("pending_changes", {}) if record else {}
     conflicts = {}
     if extracted:
@@ -448,18 +503,16 @@ async def free_chat(msg: Message):
                 direct_updates[k] = v
         if direct_updates:
             update_user_data(user_id, direct_updates)
-
         if conflicts:
             proposal = pending.copy() if isinstance(pending, dict) else {}
             for k, diff in conflicts.items():
                 proposal[k] = diff["new"]
             update_user_data(user_id, {"pending_changes": proposal})
             record = get_user_record(user_id)
-
         if "name" in extracted and "name" not in conflicts:
             display_name = extracted["name"]
 
-    # 4) профиль → контекст
+    # Профиль → контекст
     record = get_user_record(user_id) if not record else record
     profile_parts = []
     for key in ["name","niche","goal","traffic","budget","contact","booking_date","hobby"]:
@@ -472,7 +525,7 @@ async def free_chat(msg: Message):
         lines = [f"{k}: было «{diff['old']}», сейчас «{diff['new']}». Обновить?" for k, diff in conflicts.items()]
         conflicts_text = "Возможные обновления профиля: " + " | ".join(lines)
 
-    # 5) ПОЛНЫЙ ПРОМПТ ЭЛИАН — НЕ сокращаем
+    # ПОЛНЫЙ ПРОМПТ ЭЛИАН — НЕ сокращать
     system = {
         "role": "system",
         "content": (
@@ -496,7 +549,7 @@ async def free_chat(msg: Message):
         )
     }
 
-    # 6) доп. контекст: профиль, пэндинги, лёгкий «voice booster» для шутливого тона
+    # Доп. контекст: профиль, пэндинги, стиль-нюдж (антишаблон)
     context_msgs = []
     if profile_parts:
         context_msgs.append({"role": "assistant", "content": "Контекст профиля клиента: " + "; ".join(profile_parts)})
@@ -506,8 +559,7 @@ async def free_chat(msg: Message):
             context_msgs.append({"role": "assistant", "content": "Ожидающие подтверждения изменения профиля: " + "; ".join(pend_list)})
     if conflicts_text:
         context_msgs.append({"role": "assistant", "content": conflicts_text + " Ответь кратко и тепло, попроси подтвердить нужные изменения."})
-    # легкий бустер стиля — не меняет системный промпт
-    context_msgs.append({"role": "assistant", "content": "Стиль: добавляй лёгкие шутки и метафоры по делу, держи высокий визуал текста, эмодзи ставь к месту и в конце фраз. 😉"})
+    context_msgs.append({"role": "assistant", "content": style_nudge()})
 
     history = get_chat_history(user_id)
     messages = [system] + context_msgs + history + [{"role": "user", "content": text}]
@@ -516,7 +568,8 @@ async def free_chat(msg: Message):
         r = client_ai.chat.completions.create(
             model="gpt-4o",
             messages=messages,
-            temperature=0.8
+            temperature=0.9,
+            top_p=0.9
         )
         reply = (r.choices[0].message.content or "").strip()
     except Exception as e:
