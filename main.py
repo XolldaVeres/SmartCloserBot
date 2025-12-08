@@ -266,7 +266,7 @@ def style_nudge():
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
-    photo = FSInputFile("images/photo4.jpg") if os.path.exists("images/photo4.jpg") else None
+    photo = FSInputFile("images/photo1.jpg") if os.path.exists("images/photo1.jpg") else None
 
     caption = (
         "💎 Привет! Я — презентационный Telegram-бот.\n"
