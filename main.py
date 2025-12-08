@@ -267,31 +267,33 @@ def style_nudge():
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
     photo = FSInputFile("images/photo2.jpg") if os.path.exists("images/photo2.jpg") else None
-caption = (
-    "💎 Привет! Я — презентационный Telegram-бот.\n"
-    "Моя задача — показать, какие проекты уже собраны и как я могу работать для твоего бизнеса 24/7.\n\n"
-    "Вот примеры реальных ботов:\n"
-    "💆‍♂️ @myMassageSoulBot — запись на массаж, расписание, прайс\n"
-    "🔮 @mySoulTarotBot — расклады, консультации, автоматические ответы\n"
-    "📩 @myClientFlowBot — приём заявок + сохранение в Google-таблицу\n"
-    "🛋 @SofaMasterBot — бот для мебельной студии\n"
-    "🚘 @DetailingShowroomBot — бот для детейлинг-центра\n"
-    "💇‍♀️ @DariaHairProBot — онлайн-запись для бьюти-мастера\n"
-    "☕ SimpleCRMbot — мини-CRM для заявок и клиентов\n"
-    "🎀 @SmartCloser15Bot — бот-презентация услуг и бизнесов\n"
-    "✝ ChurchTimebot — информационный бот\n\n"
-    "📌 Все боты:\n"
-    "• работают автономно 24/7\n"
-    "• отвечают клиентам\n"
-    "• собирают заявки\n"
-    "• повышают доверие и продажи\n\n"
-    "Хочешь такого же? Жми кнопку ниже — соберу твоего бота под ключ ✍️"
-)
+
+    caption = (
+        "💎 Привет! Я — презентационный Telegram-бот.\n"
+        "Моя задача — показать, какие проекты уже собраны и как я могу работать для твоего бизнеса 24/7.\n\n"
+        "Вот примеры реальных ботов:\n"
+        "💆‍♂️ @myMassageSoulBot — запись на массаж, расписание, прайс\n"
+        "🔮 @mySoulTarotBot — расклады, консультации, автоматические ответы\n"
+        "📩 @myClientFlowBot — приём заявок + сохранение в Google-таблицу\n"
+        "🛋 @SofaMasterBot — бот для мебельной студии\n"
+        "🚘 @DetailingShowroomBot — бот для детейлинг-центра\n"
+        "💇‍♀️ @DariaHairProBot — онлайн-запись для бьюти-мастера\n"
+        "☕ SimpleCRMbot — мини-CRM для заявок и клиентов\n"
+        "🎀 @SmartCloser15Bot — бот-презентация услуг и бизнесов\n"
+        "✝ ChurchTimebot — информационный бот\n\n"
+        "📌 Все боты:\n"
+        "• работают автономно 24/7\n"
+        "• отвечают клиентам\n"
+        "• собирают заявки\n"
+        "• повышают доверие и продажи\n\n"
+        "Хочешь такого же? Жми кнопку ниже — соберу твоего бота под ключ ✍️"
+    )
 
     if photo:
         await msg.answer_photo(photo, caption=caption, reply_markup=main_keyboard)
     else:
         await msg.answer(caption, reply_markup=main_keyboard)
+
 
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(call: CallbackQuery):
