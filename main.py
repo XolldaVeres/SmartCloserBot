@@ -153,12 +153,17 @@ def back_menu() -> InlineKeyboardMarkup:
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
 
+    # 👉 ДОБАВЬ ВОТ ЭТО — ЭТО СТРОКИ 150-160
+    name = msg.from_user.first_name or "друг"
+    greet = f"👋 Привет, {name}!\n\n"
+
     caption = (
-        "👋 <b>Привет!</b>\n\n"
+        f"{greet}"
         "Это мой портфолио-бот по Telegram-автоматизации.\n"
         "Здесь можно посмотреть примеры ботов, тарифы и оставить заявку.\n\n"
         "Если хочешь, сразу жми «Оставить заявку» — соберу бота под твою задачу.\n"
     )
+
 
     # Картинка логотипа (BOT MAKER). Положи её, например, в images/logo.jpg
     photo_path = "images/photo1.jpg"  # поменяй путь, если файл другой
