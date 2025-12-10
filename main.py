@@ -186,26 +186,27 @@ async def back_home(call: CallbackQuery):
 # -------------------------
 @router.callback_query(F.data == "portfolio")
 async def portfolio_handler(call: CallbackQuery):
-text = (
-    "📂 <b>Примеры моих ботов</b>\n\n"
-    "<b>Боты для записи и расписаний:</b>\n"
-    "• @myMassageSoulBot — запись на массаж, расписание, прайс\n"
-    "• @DariaHairProBot — онлайн-запись к бьюти-мастеру\n"
-    "• @SofaMasterBot — запись и консультации для мебельной студии\n\n"
-    "<b>Боты для заявок + Google-таблицы:</b>\n"
-    "• @myClientFlowBot — приём заявок с сохранением в таблицу\n"
-    "• SimpleCRMbot — мини-CRM для заявок и клиентов\n"
-    "• @DetailingShowroomBot — заявки для детейлинг-центра\n\n"
-    "<b>ИИ-боты и ассистенты:</b>\n"
-    "• @mySoulTarotBot — Таро-ассистент с ИИ и памятью\n"
-    "• @SmartCloser15Bot — Telegram-ассистент для презентации услуг\n\n"
-    "<b>Полное портфолио:</b>\n"
-    "🔗 <a href='https://xolldaveres.github.io/#top'>Мой сайт с примерами работ</a>\n\n"
-    "Если нужно — сделаю бота под твою нишу с нуля.\n"
-    "Можно просто нажать «Оставить заявку»."
-)
+    text = (
+        "📂 <b>Примеры моих ботов</b>\n\n"
+        "<b>Боты для записи и расписаний:</b>\n"
+        "• @myMassageSoulBot — запись на массаж, расписание, прайс\n"
+        "• @DariaHairProBot — онлайн-запись к бьюти-мастеру\n"
+        "• @SofaMasterBot — запись и консультации для мебельной студии\n\n"
+        "<b>Боты для заявок + Google-таблицы:</b>\n"
+        "• @myClientFlowBot — приём заявок с сохранением в таблицу\n"
+        "• SimpleCRMbot — мини-CRM для заявок и клиентов\n"
+        "• @DetailingShowroomBot — заявки для детейлинг-центра\n\n"
+        "<b>ИИ-боты и ассистенты:</b>\n"
+        "• @mySoulTarotBot — Таро-ассистент с ИИ и памятью\n"
+        "• @SmartCloser15Bot — Telegram-ассистент для презентации услуг\n\n"
+        "<b>Полное портфолио:</b>\n"
+        "🌐 <a href='https://xolldaveres.github.io/#top'>Сайт с примерами работ</a>\n\n"
+        "Если нужно — сделаю бота под твою нишу с нуля.\n"
+        "Можно просто нажать «Оставить заявку»."
+    )
 
     await call.message.answer(text, reply_markup=back_menu())
+
 
 
 # -------------------------
