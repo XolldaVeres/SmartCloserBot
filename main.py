@@ -134,8 +134,10 @@ def main_menu() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="💬 Отзывы", callback_data="feedback")],
             [InlineKeyboardButton(text="🤖 Демо ИИ-бота", callback_data="ai_demo")],
             [InlineKeyboardButton(text="📍 Где используют ботов", callback_data="use_cases")],
+            [InlineKeyboardButton(text="🌐 Мой сайт", url="https://xolldaveres.github.io/#top")],
         ]
     )
+
 
 
 def back_menu() -> InlineKeyboardMarkup:
