@@ -1,3 +1,9 @@
+# ================================
+#  BOT MAKER — ПОРТФОЛИО-БОТ
+#  Примеры работ, тарифы, заявка, ИИ-демо
+#  + КЕЙСЫ (альбомом: 3 фото в связке + текст)
+# ================================
+
 import os
 import json
 import asyncio
@@ -7,7 +13,13 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 from aiogram import Bot, Dispatcher, F, Router
-from aiogram.types import Message, CallbackQuery, FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import (
+    Message,
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+)
 from aiogram.enums import ParseMode
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
@@ -28,6 +40,9 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 GOOGLE_SHEET_URL = os.getenv("GOOGLE_SHEET_URL")
 CREDENTIALS_JSON = os.getenv("CREDENTIALS_JSON")
 
+if not all([TOKEN, OWNER_ID, OPENAI_API_KEY, GOOGLE_SHEET_URL, CREDENTIALS_JSON]):
+    raise ValueError("❗ Заполни .env")
+
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher(storage=MemoryStorage())
 router = Router()
@@ -37,7 +52,7 @@ client_ai = OpenAI(api_key=OPENAI_API_KEY)
 gc = gspread.service_account_from_dict(json.loads(CREDENTIALS_JSON))
 sheet = gc.open_by_url(GOOGLE_SHEET_URL)
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 def now_str():
     return datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -53,6 +68,10 @@ def get_or_create_leads_ws():
         return ws
 
     headers = ws.row_values(1)
+    if not headers:
+        ws.update("A1", [LEADS_HEADERS])
+        return ws
+
     missing = [h for h in LEADS_HEADERS if h not in headers]
     if missing:
         ws.update("A1", [headers + missing])
@@ -94,15 +113,15 @@ def back_menu():
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
-    text = (
+    caption = (
         f"👋 Привет, {msg.from_user.first_name or 'друг'}!\n\n"
         "Это мой портфолио-бот по Telegram-автоматизации.\n"
         "Здесь можно посмотреть примеры ботов, кейсы, тарифы и оставить заявку."
     )
     if os.path.exists("images/photo1.jpg"):
-        await msg.answer_photo(FSInputFile("images/photo1.jpg"), caption=text, reply_markup=main_menu())
+        await msg.answer_photo(FSInputFile("images/photo1.jpg"), caption=caption, reply_markup=main_menu())
     else:
-        await msg.answer(text, reply_markup=main_menu())
+        await msg.answer(caption, reply_markup=main_menu())
 
 @router.callback_query(F.data == "back_home")
 async def back_home(call: CallbackQuery):
@@ -110,13 +129,38 @@ async def back_home(call: CallbackQuery):
 
 @router.callback_query(F.data == "portfolio")
 async def portfolio_handler(call: CallbackQuery):
-    await call.message.answer("📂 Примеры моих ботов — см. сайт.", reply_markup=back_menu())
+    text = (
+        "📂 <b>Примеры моих ботов</b>\n\n"
+        "<b>Боты для записи и расписаний:</b>\n"
+        "• @myMassageSoulBot — запись на массаж, расписание, прайс\n"
+        "• @DariaHairProBot — онлайн-запись к бьюти-мастеру\n"
+        "• @SofaMasterBot — запись и консультации для мебельной студии\n\n"
+        "<b>Боты для заявок + Google-таблицы:</b>\n"
+        "• @myClientFlowBot — приём заявок с сохранением в таблицу\n"
+        "• SimpleCRMbot — мини-CRM для заявок и клиентов\n"
+        "• @DetailingShowroomBot — заявки для детейлинг-центра\n\n"
+        "<b>ИИ-боты и ассистенты:</b>\n"
+        "• @mySoulTarotBot — Таро-ассистент с ИИ и памятью\n"
+        "• @SmartCloser15Bot — Telegram-ассистент для презентации услуг\n\n"
+        "<b>Полное портфолио:</b>\n"
+        "🌐 <a href='https://xolldaveres.github.io/#top'>Сайт с примерами работ</a>"
+    )
+    await call.message.answer(text, reply_markup=back_menu())
 
 @router.callback_query(F.data == "cases")
 async def cases_handler(call: CallbackQuery):
     cases = [
         {
-            "caption": "<b>Кейс: Telegram-бот для частного мастера (массаж)</b>\n\nУпрощение записи и структуры услуг.\nСрок: 1–2 дня.",
+            "caption": (
+                "<b>Кейс: Telegram-бот для частного мастера (массаж)</b>\n\n"
+                "Клиент — частный мастер.\n\n"
+                "<b>Задача:</b>\n"
+                "— упростить запись клиентов\n"
+                "— собрать услуги и цены\n\n"
+                "<b>Решение:</b>\n"
+                "Telegram-бот с меню, записью и админ-панелью.\n\n"
+                "<b>Срок:</b> 1–2 дня."
+            ),
             "images": [
                 "images/cases/case1_bot.jpg",
                 "images/cases/case1_payment.jpg",
@@ -124,7 +168,17 @@ async def cases_handler(call: CallbackQuery):
             ],
         },
         {
-            "caption": "<b>Кейс: Telegram-бот для Таро-практика</b>\n\nИИ-ассистент, запись, курсы.\nСрок: 2–3 дня.",
+            "caption": (
+                "<b>Кейс: Telegram-бот для Таро-практика</b>\n\n"
+                "Клиент — частный Таро-практик.\n\n"
+                "<b>Задача:</b>\n"
+                "— оформить услуги и курсы\n"
+                "— добавить ИИ-ассистента\n"
+                "— упростить запись клиентов\n\n"
+                "<b>Решение:</b>\n"
+                "Telegram-бот с меню услуг, ИИ-ответами, записью и курсами.\n\n"
+                "<b>Срок:</b> 2–3 дня."
+            ),
             "images": [
                 "images/cases/case2_bot.jpg",
                 "images/cases/case2_payment.jpg",
@@ -133,7 +187,7 @@ async def cases_handler(call: CallbackQuery):
         },
     ]
 
-    sent = False
+    any_sent = False
     for case in cases:
         album = MediaGroupBuilder(caption=case["caption"])
         added = 0
@@ -142,13 +196,19 @@ async def cases_handler(call: CallbackQuery):
                 album.add_photo(FSInputFile(img))
                 added += 1
         if added:
-            sent = True
+            any_sent = True
             await call.message.answer_media_group(album.build())
 
-    if sent:
-        await call.message.answer("Если нужен похожий бот — нажми «Оставить заявку».", reply_markup=back_menu())
+    if any_sent:
+        await call.message.answer(
+            "Если нужен похожий бот — нажми «Оставить заявку».",
+            reply_markup=back_menu(),
+        )
     else:
-        await call.message.answer("Кейсы не найдены.", reply_markup=back_menu())
+        await call.message.answer(
+            "Кейсы не загружены. Добавь изображения.",
+            reply_markup=back_menu(),
+        )
 
 @router.callback_query(F.data == "prices")
 async def prices_handler(call: CallbackQuery):
@@ -186,12 +246,16 @@ async def ai_free_chat(msg: Message, state: FSMContext):
         return
     r = client_ai.chat.completions.create(
         model="gpt-4o-mini",
-        messages=[{"role": "system", "content": "Деловой ассистент."}, {"role": "user", "content": msg.text}],
+        messages=[
+            {"role": "system", "content": "Деловой ассистент."},
+            {"role": "user", "content": msg.text},
+        ],
     )
     await msg.answer(r.choices[0].message.content)
 
 async def main():
-    await dp.start_polling(bot)
+    logging.info("🚀 BotMaker портфолио-бот запускается…")
+    await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
 
 if __name__ == "__main__":
     asyncio.run(main())
