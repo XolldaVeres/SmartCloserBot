@@ -212,7 +212,26 @@ async def cases_handler(call: CallbackQuery):
 
 @router.callback_query(F.data == "prices")
 async def prices_handler(call: CallbackQuery):
-    await call.message.answer("💰 Тарифы — по запросу.", reply_markup=back_menu())
+    text = (
+        "💰 <b>Тарифы</b>\n\n"
+        "🟢 <b>Простой бот — от 1 500 ₽</b>\n"
+        "• Меню, кнопки, базовая структура\n"
+        "• Подходит для визитки, инфо-бота\n\n"
+        "🔵 <b>Бот для заявок — от 4 000 ₽</b>\n"
+        "• Заявка через бота\n"
+        "• Сохранение в Google-таблицу\n"
+        "• Уведомление администратора\n\n"
+        "🟠 <b>Премиум-логика — от 8 000 ₽</b>\n"
+        "• Статусы, улучшенная логика, напоминания\n"
+        "• Удобная таблица для работы с клиентами\n\n"
+        "🟣 <b>ИИ-бот / ассистент — от 10 000 ₽</b>\n"
+        "• GPT-ассистент под нишу\n"
+        "• Сценарии диалога, обработка частых вопросов\n\n"
+        "Если бюджет небольшой — можно подобрать решения под задачу.\n"
+        "Просто напиши или нажми «Оставить заявку»."
+    )
+    await call.message.answer(text, reply_markup=back_menu())
+
 
 @router.callback_query(F.data == "use_cases")
 async def use_cases_handler(call: CallbackQuery):
