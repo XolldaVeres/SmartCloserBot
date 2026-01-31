@@ -173,3 +173,100 @@ async def lead_contact(msg: Message, state: FSMContext):
 
     await msg.answer("✅ Спасибо! Я свяжусь с тобой.", reply_markup=main_menu())
     await state.clear()
+# ================================
+# YANDEX GPT
+# ================================
+async def yandex_gpt_request(prompt: str) -> str:
+    if not YANDEX_API_KEY:
+        return "⚠️ Yandex API key не задан. ИИ временно недоступен."
+
+    url = "https://llm.api.cloud.yandex.net/foundationModels/v1/completion"
+    headers = {
+        "Authorization": f"Api-Key {YANDEX_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
+    payload = {
+        "modelUri": YANDEX_MODEL,
+        "completionOptions": {
+            "stream": False,
+            "temperature": 0.6,
+            "maxTokens": 300,
+        },
+        "messages": [
+            {
+                "role": "system",
+                "text": (
+                    "Ты деловой Telegram-ассистент.\n"
+                    "Отвечай коротко и по делу (2–4 предложения).\n"
+                    "Фокус: бизнес, автоматизация, Telegram-боты.\n"
+                    "Без воды и лишних эмоций."
+                ),
+            },
+            {
+                "role": "user",
+                "text": prompt,
+            },
+        ],
+    }
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, headers=headers, json=payload, timeout=30) as resp:
+                if resp.status != 200:
+                    return "⚠️ Ошибка при обращении к Yandex GPT."
+                data = await resp.json()
+                return (
+                    data["result"]["alternatives"][0]["message"]["text"].strip()
+                )
+    except Exception as e:
+        logging.error(f"[YANDEX GPT ERROR] {e}")
+        return "⚠️ Сейчас ИИ недоступен. Попробуй позже."
+
+
+# ================================
+# AI DEMO
+# ================================
+@router.callback_query(F.data == "ai_demo")
+async def ai_demo_info(call: CallbackQuery):
+    await call.message.answer(
+        "🤖 <b>Демо ИИ</b>\n\n"
+        "Напиши любой вопрос про бизнес или Telegram-ботов.\n"
+        "Я отвечу в формате делового ассистента.",
+        reply_markup=back_menu(),
+    )
+
+
+@router.message()
+async def ai_free_chat(msg: Message, state: FSMContext):
+    # если пользователь сейчас в FSM — не мешаем
+    if await state.get_state() is not None:
+        return
+
+    text = (msg.text or "").strip()
+    if not text:
+        return
+
+    reply = await yandex_gpt_request(text)
+    await msg.answer(reply)
+
+
+# ================================
+# RESET
+# ================================
+@router.message(Command("reset"))
+async def reset_handler(msg: Message, state: FSMContext):
+    await state.clear()
+    await msg.answer("🔄 Сбросил состояние. Можно начинать заново — /start")
+
+
+# ================================
+# MAIN
+# ================================
+async def main():
+    logging.info("🚀 SmartCloserBot запущен")
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
