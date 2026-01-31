@@ -233,21 +233,25 @@ async def start_handler(msg: Message, state: FSMContext):
     name = msg.from_user.first_name or "друг"
     greet = f"👋 Привет, {name}!\n\n"
 
-caption = (
-    f"{greet}"
-    "Я проектирую Telegram-решения для бизнеса.\n\n"
-    "Боты для заявок, записи, поддержки клиентов и автоматизации общения.\n"
-    "Не шаблоны — а логика под конкретные процессы.\n\n"
-    "Здесь можно посмотреть примеры проектов, кейсы и формат работы.\n"
-    "Если задача нестандартная — обсудим и подберём решение."
-)
-
+    caption = (
+        f"{greet}"
+        "Я делаю Telegram-ботов для бизнеса — под заявки, запись и общение с клиентами.\n\n"
+        "Помогаю автоматизировать рутину: приём обращений, ответы, первичный контакт.\n"
+        "Бот работает вместо менеджера там, где это возможно.\n\n"
+        "Здесь можно посмотреть примеры проектов и формат работы.\n"
+        "Если есть задача — обсудим и предложу решение."
+    )
 
     photo_path = "images/photo1.jpg"
     if os.path.exists(photo_path):
-        await msg.answer_photo(FSInputFile(photo_path), caption=caption, reply_markup=main_menu())
+        await msg.answer_photo(
+            FSInputFile(photo_path),
+            caption=caption,
+            reply_markup=main_menu()
+        )
     else:
         await msg.answer(caption, reply_markup=main_menu())
+
 
 
 @router.callback_query(F.data == "back_home")
