@@ -14,6 +14,7 @@ import json
 import asyncio
 import logging
 from datetime import datetime
+from typing import Optional, Dict, Any
 
 import aiohttp
 from dotenv import load_dotenv
@@ -50,19 +51,17 @@ YANDEX_TIMEOUT_SEC = int(os.getenv("YANDEX_TIMEOUT_SEC", "30") or 30)
 # Google Sheets (optional)
 GOOGLE_SHEET_URL = os.getenv("GOOGLE_SHEET_URL", "").strip()
 GOOGLE_CREDS_FILE = os.getenv("GOOGLE_CREDS_FILE", "").strip()  # recommended
-CREDENTIALS_JSON = os.getenv("CREDENTIALS_JSON", "").strip()    # not recommended (huge)
+CREDENTIALS_JSON = os.getenv("CREDENTIALS_JSON", "").strip()    # can be JSON string OR path (we support both now)
+
+# Persistent FSM (recommended)
+REDIS_DSN = os.getenv("REDIS_DSN", "").strip()
 
 if not TOKEN:
     raise RuntimeError("❌ TOKEN не задан в .env")
 
 # =========================
-# BOT INIT
+# LOGGING
 # =========================
-bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-dp = Dispatcher(storage=MemoryStorage())
-router = Router()
-dp.include_router(router)
-
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 
@@ -70,12 +69,117 @@ def now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
+def _project_dir() -> str:
+    return os.path.dirname(__file__)
+
+
+def _append_jsonl(filename: str, item: Dict[str, Any]) -> None:
+    """
+    Safe append JSONL рядом с main.py
+    """
+    try:
+        path = os.path.join(_project_dir(), filename)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    except Exception as e:
+        logging.error(f"[JSONL APPEND ERROR] file={filename} err={e}")
+
+
+def remember_user(user: Optional[Any], source: str = "bot") -> None:
+    """
+    Простая "память": фиксируем пользователя в users.jsonl
+    (для аналитики / учёта / будущей сегментации).
+    """
+    try:
+        if not user:
+            return
+        item = {
+            "id": str(user.id),
+            "username": (user.username or "").strip(),
+            "first_name": (user.first_name or "").strip(),
+            "last_name": (user.last_name or "").strip(),
+            "language_code": (user.language_code or "").strip(),
+            "created_at": now_str(),
+            "source": source,
+        }
+        _append_jsonl("users.jsonl", item)
+    except Exception as e:
+        logging.error(f"[REMEMBER_USER ERROR] {e}")
+
+
+# =========================
+# BOT INIT (FSM STORAGE)
+# =========================
+def build_storage():
+    """
+    Если задан REDIS_DSN -> RedisStorage (память не слетает при рестартах)
+    Иначе -> MemoryStorage (как раньше).
+    """
+    if not REDIS_DSN:
+        logging.warning("FSM Storage: MemoryStorage (state will reset on restart). Set REDIS_DSN for production.")
+        return MemoryStorage()
+
+    try:
+        from aiogram.fsm.storage.redis import RedisStorage
+        from redis.asyncio import Redis
+
+        redis = Redis.from_url(REDIS_DSN, encoding="utf-8", decode_responses=True)
+        logging.info("FSM Storage: RedisStorage enabled ✅")
+        return RedisStorage(redis=redis)
+    except Exception as e:
+        logging.error(f"FSM Storage: failed to init RedisStorage -> fallback MemoryStorage. Error: {e}")
+        return MemoryStorage()
+
+
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher(storage=build_storage())
+router = Router()
+dp.include_router(router)
+
 # =========================
 # OPTIONAL: GOOGLE SHEETS SETUP
 # =========================
 LEADS_HEADERS = ["id", "name", "contact", "created_at", "source"]
 SHEETS_ENABLED = False
 _ws_leads = None
+
+
+def _read_creds_dict() -> Optional[Dict[str, Any]]:
+    """
+    Поддержка:
+    - GOOGLE_CREDS_FILE (путь) — рекомендовано
+    - CREDENTIALS_JSON:
+        a) реальный JSON (строка)
+        b) путь к json-файлу (как у тебя сейчас) ✅
+    """
+    # 1) preferred: creds file
+    if GOOGLE_CREDS_FILE:
+        try:
+            if os.path.exists(GOOGLE_CREDS_FILE):
+                with open(GOOGLE_CREDS_FILE, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            logging.warning(f"Google Sheets: creds file not found: {GOOGLE_CREDS_FILE}")
+        except Exception as e:
+            logging.warning(f"Google Sheets: failed reading creds file: {e}")
+
+    # 2) CREDENTIALS_JSON: can be JSON string or file path
+    if CREDENTIALS_JSON:
+        # if it's a path to file
+        try:
+            if os.path.exists(CREDENTIALS_JSON):
+                with open(CREDENTIALS_JSON, "r", encoding="utf-8") as f:
+                    return json.load(f)
+        except Exception as e:
+            logging.warning(f"Google Sheets: failed reading CREDENTIALS_JSON as file path: {e}")
+
+        # else treat as json string
+        try:
+            return json.loads(CREDENTIALS_JSON)
+        except Exception as e:
+            logging.warning(f"Google Sheets: invalid CREDENTIALS_JSON (not json, not file): {e}")
+
+    return None
+
 
 def _try_init_google_sheets():
     """
@@ -87,26 +191,7 @@ def _try_init_google_sheets():
         logging.info("Google Sheets: GOOGLE_SHEET_URL not set -> disabled")
         return
 
-    creds_dict = None
-
-    # 1) preferred: creds file
-    if GOOGLE_CREDS_FILE:
-        try:
-            if os.path.exists(GOOGLE_CREDS_FILE):
-                with open(GOOGLE_CREDS_FILE, "r", encoding="utf-8") as f:
-                    creds_dict = json.load(f)
-            else:
-                logging.warning(f"Google Sheets: creds file not found: {GOOGLE_CREDS_FILE}")
-        except Exception as e:
-            logging.warning(f"Google Sheets: failed reading creds file: {e}")
-
-    # 2) fallback: CREDENTIALS_JSON in env
-    if creds_dict is None and CREDENTIALS_JSON:
-        try:
-            creds_dict = json.loads(CREDENTIALS_JSON)
-        except Exception as e:
-            logging.warning(f"Google Sheets: invalid CREDENTIALS_JSON: {e}")
-
+    creds_dict = _read_creds_dict()
     if creds_dict is None:
         logging.info("Google Sheets: no credentials provided -> disabled")
         return
@@ -121,13 +206,14 @@ def _try_init_google_sheets():
         try:
             ws = sheet.worksheet("Заявки")
         except WorksheetNotFound:
-            ws = sheet.add_worksheet(title="Заявки", rows=1000, cols=len(LEADS_HEADERS))
+            ws = sheet.add_worksheet(title="Заявки", rows=1000, cols=max(10, len(LEADS_HEADERS)))
             ws.append_row(LEADS_HEADERS)
 
         # ensure headers
         headers = ws.row_values(1)
         if not headers:
             ws.update("A1", [LEADS_HEADERS])
+            headers = LEADS_HEADERS
         else:
             missing = [h for h in LEADS_HEADERS if h not in headers]
             if missing:
@@ -157,9 +243,7 @@ def save_lead_local(user_id: int, name: str, contact: str, source: str = "bot"):
             "created_at": now_str(),
             "source": source,
         }
-        path = os.path.join(os.path.dirname(__file__), "leads.jsonl")
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+        _append_jsonl("leads.jsonl", item)
     except Exception as e:
         logging.error(f"[SAVE_LEAD_LOCAL ERROR] {e}")
 
@@ -172,15 +256,23 @@ def save_lead(user_id: int, name: str, contact: str, source: str = "bot"):
     if SHEETS_ENABLED and _ws_leads is not None:
         try:
             headers = _ws_leads.row_values(1)
+            if not headers:
+                headers = LEADS_HEADERS
+                _ws_leads.update("A1", [LEADS_HEADERS])
+
             row = [""] * len(headers)
 
             def idx(col_name: str) -> int:
                 return headers.index(col_name)
 
-            row[idx("id")] = str(user_id)
-            row[idx("name")] = name
-            row[idx("contact")] = contact
-            row[idx("created_at")] = now_str()
+            if "id" in headers:
+                row[idx("id")] = str(user_id)
+            if "name" in headers:
+                row[idx("name")] = name
+            if "contact" in headers:
+                row[idx("contact")] = contact
+            if "created_at" in headers:
+                row[idx("created_at")] = now_str()
             if "source" in headers:
                 row[idx("source")] = source
 
@@ -223,12 +315,16 @@ def back_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_home")]]
     )
+
+
 # =========================
 # START + NAV
 # =========================
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
+
+    remember_user(msg.from_user, source="start")
 
     name = msg.from_user.first_name or "друг"
     greet = f"👋 Привет, {name}!\n\n"
@@ -252,8 +348,6 @@ async def start_handler(msg: Message, state: FSMContext):
         )
     else:
         await msg.answer(caption, reply_markup=main_menu())
-
-
 
 
 @router.callback_query(F.data == "back_home")
@@ -286,8 +380,6 @@ async def portfolio_handler(call: CallbackQuery):
     )
 
     await call.message.answer(text, reply_markup=back_menu())
-
-
 
 
 # =========================
@@ -386,8 +478,6 @@ async def prices_handler(call: CallbackQuery):
     await call.message.answer(text, reply_markup=back_menu())
 
 
-
-
 # =========================
 # FEEDBACK (IMAGES)
 # =========================
@@ -479,6 +569,8 @@ async def lead_contact(msg: Message, state: FSMContext):
     data = await state.get_data()
     name = data.get("name", "—")
 
+    remember_user(msg.from_user, source="lead_form")
+
     # save lead (sheets if enabled, otherwise local file)
     save_lead(msg.from_user.id, name, contact, source="bot")
 
@@ -489,7 +581,6 @@ async def lead_contact(msg: Message, state: FSMContext):
         f"🆔 User ID: <code>{msg.from_user.id}</code>\n"
         f"⌚ Время: {now_str()}"
     )
-
 
     try:
         if OWNER_ID:
@@ -503,6 +594,8 @@ async def lead_contact(msg: Message, state: FSMContext):
         reply_markup=main_menu(),
     )
     await state.clear()
+
+
 # =========================
 # YANDEX GPT (AI CORE)
 # =========================
@@ -540,22 +633,29 @@ async def yandex_gpt_request(prompt: str) -> str:
         ],
     }
 
+    timeout = aiohttp.ClientTimeout(total=YANDEX_TIMEOUT_SEC)
+
     try:
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(
                 url,
                 headers=headers,
                 json=payload,
-                timeout=YANDEX_TIMEOUT_SEC,
             ) as resp:
                 if resp.status != 200:
-                    logging.error(f"[YANDEX GPT HTTP {resp.status}]")
+                    body = ""
+                    try:
+                        body = await resp.text()
+                    except Exception:
+                        pass
+                    logging.error(f"[YANDEX GPT HTTP {resp.status}] {body[:300]}")
                     return "⚠️ ИИ сейчас недоступен. Попробуй позже."
 
                 data = await resp.json()
-                return (
-                    data["result"]["alternatives"][0]["message"]["text"].strip()
-                )
+                return data["result"]["alternatives"][0]["message"]["text"].strip()
+    except asyncio.TimeoutError:
+        logging.error("[YANDEX GPT TIMEOUT]")
+        return "⚠️ ИИ не ответил вовремя. Попробуй ещё раз."
     except Exception as e:
         logging.error(f"[YANDEX GPT ERROR] {e}")
         return "⚠️ Ошибка при работе с ИИ."
@@ -582,6 +682,8 @@ async def ai_free_chat(msg: Message, state: FSMContext):
     # если пользователь в форме — не мешаем
     if await state.get_state() is not None:
         return
+
+    remember_user(msg.from_user, source="message")
 
     text = (msg.text or "").strip()
     if not text:
