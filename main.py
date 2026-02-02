@@ -487,9 +487,9 @@ async def lead_contact(msg: Message, state: FSMContext):
         f"👤 Имя: {name}\n"
         f"📲 Контакт: {contact}\n"
         f"🆔 User ID: <code>{msg.from_user.id}</code>\n"
-        f"⌚ Время: {now_str()}\n\n"
-        f"📌 Google Sheets: {'✅' if SHEETS_ENABLED else '❌ (запись локально)'}"
+        f"⌚ Время: {now_str()}"
     )
+
 
     try:
         if OWNER_ID:
