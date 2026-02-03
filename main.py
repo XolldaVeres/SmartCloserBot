@@ -384,7 +384,9 @@ async def cases_handler(call: CallbackQuery):
                 "<b>Формат:</b> проект под ключ."
             ),
             "images": [
-                "images/cases/case3_placeholder.jpg"
+                "images/cases/case3_bot.jpg",
+                "images/cases/case3_payment.jpg",
+                "images/cases/case3_chat.jpg",
             ],
         },
     ]
