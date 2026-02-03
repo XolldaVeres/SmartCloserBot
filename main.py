@@ -1,20 +1,16 @@
 # ================================
 #  BOT MAKER — ПОРТФОЛИО-БОТ (FULL)
-#  Примеры работ, тарифы, заявка, ИИ-демо
-#  + КЕЙСЫ (альбомом: 3 фото в связке + текст)
-#  + ОТЗЫВЫ (картинками)
-#
-#  OpenAI -> YandexGPT
-#  Google Sheets -> УДАЛЕНО (как лишнее)
-#  Один файл main.py (MVP-friendly)
+#  + SQLite аналитика
+#  + Админ-кнопка со статистикой
+#  + БЕЗ ИИ
 # ================================
 
 import os
+import sqlite3
 import asyncio
 import logging
 from datetime import datetime
 
-import aiohttp
 from dotenv import load_dotenv
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -40,13 +36,6 @@ load_dotenv()
 
 TOKEN = os.getenv("TOKEN", "").strip()
 OWNER_ID = int(os.getenv("OWNER_ID", "0") or 0)
-
-YANDEX_API_KEY = os.getenv("YANDEX_API_KEY", "").strip()
-YANDEX_MODEL = os.getenv(
-    "YANDEX_MODEL",
-    "gpt://b1gv7cakhjte8jqbjhv1/yandexgpt/rc"
-).strip()
-YANDEX_TIMEOUT_SEC = int(os.getenv("YANDEX_TIMEOUT_SEC", "30") or 30)
 
 if not TOKEN:
     raise RuntimeError("❌ TOKEN не задан в .env")
@@ -75,6 +64,115 @@ def now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 # =========================
+# DATABASE (SQLite)
+# =========================
+DB_PATH = os.path.join(os.path.dirname(__file__), "bot.db")
+
+def get_db():
+    return sqlite3.connect(DB_PATH)
+
+def init_db():
+    with get_db() as conn:
+        cur = conn.cursor()
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY,
+            username TEXT,
+            first_name TEXT,
+            joined_at TEXT
+        )
+        """)
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            event TEXT,
+            created_at TEXT
+        )
+        """)
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS leads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            name TEXT,
+            contact TEXT,
+            created_at TEXT
+        )
+        """)
+
+        conn.commit()
+
+def register_user(user):
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+        INSERT OR IGNORE INTO users (user_id, username, first_name, joined_at)
+        VALUES (?, ?, ?, ?)
+        """, (
+            user.id,
+            user.username or "",
+            user.first_name or "",
+            now_str()
+        ))
+        conn.commit()
+
+def log_event(user_id: int, event: str):
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+        INSERT INTO events (user_id, event, created_at)
+        VALUES (?, ?, ?)
+        """, (
+            user_id,
+            event,
+            now_str()
+        ))
+        conn.commit()
+
+def save_lead(user_id: int, name: str, contact: str):
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+        INSERT INTO leads (user_id, name, contact, created_at)
+        VALUES (?, ?, ?, ?)
+        """, (
+            user_id,
+            name,
+            contact,
+            now_str()
+        ))
+        conn.commit()
+
+def get_stats():
+    with get_db() as conn:
+        cur = conn.cursor()
+
+        users = cur.execute(
+            "SELECT COUNT(*) FROM users"
+        ).fetchone()[0]
+
+        starts = cur.execute(
+            "SELECT COUNT(*) FROM events WHERE event = 'start'"
+        ).fetchone()[0]
+
+        cases = cur.execute(
+            "SELECT COUNT(*) FROM events WHERE event = 'cases'"
+        ).fetchone()[0]
+
+        lead_started = cur.execute(
+            "SELECT COUNT(*) FROM events WHERE event = 'lead_start'"
+        ).fetchone()[0]
+
+        leads = cur.execute(
+            "SELECT COUNT(*) FROM leads"
+        ).fetchone()[0]
+
+        return users, starts, cases, lead_started, leads
+
+# =========================
 # FSM
 # =========================
 class LeadForm(StatesGroup):
@@ -84,22 +182,26 @@ class LeadForm(StatesGroup):
 # =========================
 # MENUS
 # =========================
-def main_menu() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="📂 Примеры работ", callback_data="portfolio")],
-            [InlineKeyboardButton(text="📌 Кейсы", callback_data="cases")],
-            [InlineKeyboardButton(text="💰 Тарифы", callback_data="prices")],
-            [InlineKeyboardButton(text="⭐ Отзывы", callback_data="feedback")],
-            [InlineKeyboardButton(text="✍️ Оставить заявку", callback_data="leave_request")],
-            [InlineKeyboardButton(text="🤖 Демо ИИ-бота", callback_data="ai_demo")],
-            [InlineKeyboardButton(text="📍 Где используют ботов", callback_data="use_cases")],
-            [InlineKeyboardButton(
-                text="🌐 Мой сайт",
-                url="https://xolldaveres.github.io/#top"
-            )],
-        ]
-    )
+def main_menu(user_id: int) -> InlineKeyboardMarkup:
+    keyboard = [
+        [InlineKeyboardButton(text="📂 Примеры работ", callback_data="portfolio")],
+        [InlineKeyboardButton(text="📌 Кейсы", callback_data="cases")],
+        [InlineKeyboardButton(text="💰 Тарифы", callback_data="prices")],
+        [InlineKeyboardButton(text="⭐ Отзывы", callback_data="feedback")],
+        [InlineKeyboardButton(text="✍️ Оставить заявку", callback_data="leave_request")],
+        [InlineKeyboardButton(text="📍 Где используют ботов", callback_data="use_cases")],
+        [InlineKeyboardButton(
+            text="🌐 Мой сайт",
+            url="https://xolldaveres.github.io/#top"
+        )],
+    ]
+
+    if user_id == OWNER_ID:
+        keyboard.append(
+            [InlineKeyboardButton(text="📊 Админ / Статистика", callback_data="admin_stats")]
+        )
+
+    return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 def back_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
@@ -107,12 +209,24 @@ def back_menu() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_home")]
         ]
     )
+
+# =========================
+# INIT DB ON START
+# =========================
+init_db()
 # =========================
 # START
 # =========================
 @router.message(Command("start"))
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
+
+    # analytics
+    try:
+        register_user(msg.from_user)
+        log_event(msg.from_user.id, "start")
+    except Exception as e:
+        logging.error(f"[ANALYTICS start ERROR] {e}")
 
     name = msg.from_user.first_name or "друг"
     greet = f"👋 Привет, {name}!\n\n"
@@ -137,17 +251,24 @@ async def start_handler(msg: Message, state: FSMContext):
         await msg.answer_photo(
             FSInputFile(photo_path),
             caption=caption,
-            reply_markup=main_menu()
+            reply_markup=main_menu(msg.from_user.id)
         )
     else:
-        await msg.answer(caption, reply_markup=main_menu())
+        await msg.answer(caption, reply_markup=main_menu(msg.from_user.id))
 
 
 @router.callback_query(F.data == "back_home")
 async def back_home(call: CallbackQuery):
+    # analytics (optional)
+    try:
+        register_user(call.from_user)
+        log_event(call.from_user.id, "back_home")
+    except Exception as e:
+        logging.error(f"[ANALYTICS back_home ERROR] {e}")
+
     await call.message.answer(
         "Чем могу помочь сейчас?",
-        reply_markup=main_menu()
+        reply_markup=main_menu(call.from_user.id)
     )
 
 # =========================
@@ -155,6 +276,13 @@ async def back_home(call: CallbackQuery):
 # =========================
 @router.callback_query(F.data == "portfolio")
 async def portfolio_handler(call: CallbackQuery):
+    # analytics
+    try:
+        register_user(call.from_user)
+        log_event(call.from_user.id, "portfolio")
+    except Exception as e:
+        logging.error(f"[ANALYTICS portfolio ERROR] {e}")
+
     text = (
         "📂 <b>Проекты и реализованные решения</b>\n\n"
         "Ниже — примеры систем, которые решают конкретные задачи бизнеса.\n\n"
@@ -185,6 +313,13 @@ async def portfolio_handler(call: CallbackQuery):
 # =========================
 @router.callback_query(F.data == "cases")
 async def cases_handler(call: CallbackQuery):
+    # analytics
+    try:
+        register_user(call.from_user)
+        log_event(call.from_user.id, "cases")
+    except Exception as e:
+        logging.error(f"[ANALYTICS cases ERROR] {e}")
+
     cases = [
         {
             "caption": (
@@ -257,6 +392,12 @@ async def cases_handler(call: CallbackQuery):
 # =========================
 @router.callback_query(F.data == "prices")
 async def prices_handler(call: CallbackQuery):
+    try:
+        register_user(call.from_user)
+        log_event(call.from_user.id, "prices")
+    except Exception as e:
+        logging.error(f"[ANALYTICS prices ERROR] {e}")
+
     text = (
         "💼 <b>Формат работы</b>\n\n"
         "<b>Базовые решения</b>\n"
@@ -280,6 +421,12 @@ async def prices_handler(call: CallbackQuery):
 # =========================
 @router.callback_query(F.data == "feedback")
 async def feedback_handler(call: CallbackQuery):
+    try:
+        register_user(call.from_user)
+        log_event(call.from_user.id, "feedback")
+    except Exception as e:
+        logging.error(f"[ANALYTICS feedback ERROR] {e}")
+
     folder = "images/reviews"
 
     if not os.path.isdir(folder):
@@ -318,6 +465,12 @@ async def feedback_handler(call: CallbackQuery):
 # =========================
 @router.callback_query(F.data == "use_cases")
 async def use_cases_handler(call: CallbackQuery):
+    try:
+        register_user(call.from_user)
+        log_event(call.from_user.id, "use_cases")
+    except Exception as e:
+        logging.error(f"[ANALYTICS use_cases ERROR] {e}")
+
     text = (
         "📍 <b>Где используют Telegram-ботов:</b>\n\n"
         "• Салоны красоты\n"
@@ -335,11 +488,19 @@ async def use_cases_handler(call: CallbackQuery):
     )
 
     await call.message.answer(text, reply_markup=back_menu())
+
+
 # =========================
 # LEAD FORM
 # =========================
 @router.callback_query(F.data == "leave_request")
 async def leave_request(call: CallbackQuery, state: FSMContext):
+    try:
+        register_user(call.from_user)
+        log_event(call.from_user.id, "lead_start")
+    except Exception as e:
+        logging.error(f"[ANALYTICS lead_start ERROR] {e}")
+
     await state.set_state(LeadForm.name)
     await call.message.answer(
         "✍️ Как тебя зовут?",
@@ -375,6 +536,11 @@ async def lead_contact(msg: Message, state: FSMContext):
     data = await state.get_data()
     name = data.get("name", "—")
 
+    try:
+        save_lead(msg.from_user.id, name, contact)
+    except Exception as e:
+        logging.error(f"[SAVE LEAD ERROR] {e}")
+
     text = (
         "📩 <b>Новая заявка</b>\n\n"
         f"👤 Имя: {name}\n"
@@ -391,107 +557,32 @@ async def lead_contact(msg: Message, state: FSMContext):
 
     await msg.answer(
         "✅ Спасибо! Заявка сохранена. Я свяжусь с тобой по указанному контакту.\n\n"
-        "Можешь дальше посмотреть примеры работ или пообщаться с ИИ-ботом.",
-        reply_markup=main_menu(),
+        "Можешь дальше посмотреть примеры работ.",
+        reply_markup=main_menu(msg.from_user.id),
     )
     await state.clear()
 
 
 # =========================
-# YANDEX GPT (AI CORE)
+# ADMIN STATS
 # =========================
-async def yandex_gpt_request(prompt: str) -> str:
-    if not YANDEX_API_KEY:
-        return "⚠️ ИИ временно недоступен (нет ключа)."
-
-    url = "https://llm.api.cloud.yandex.net/foundationModels/v1/completion"
-    headers = {
-        "Authorization": f"Api-Key {YANDEX_API_KEY}",
-        "Content-Type": "application/json",
-    }
-
-    payload = {
-        "modelUri": YANDEX_MODEL,
-        "completionOptions": {
-            "stream": False,
-            "temperature": 0.6,
-            "maxTokens": 320,
-        },
-        "messages": [
-            {
-                "role": "system",
-                "text": (
-                    "Ты деловой Telegram-ассистент.\n"
-                    "Отвечай кратко (2–4 предложения).\n"
-                    "Фокус: бизнес, автоматизация, Telegram-боты.\n"
-                    "Без воды и лишних эмоций."
-                ),
-            },
-            {
-                "role": "user",
-                "text": prompt,
-            },
-        ],
-    }
-
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                url,
-                headers=headers,
-                json=payload,
-                timeout=YANDEX_TIMEOUT_SEC,
-            ) as resp:
-                if resp.status != 200:
-                    logging.error(f"[YANDEX GPT HTTP {resp.status}]")
-                    return "⚠️ ИИ сейчас недоступен. Попробуй позже."
-
-                data = await resp.json()
-                return data["result"]["alternatives"][0]["message"]["text"].strip()
-    except Exception as e:
-        logging.error(f"[YANDEX GPT ERROR] {e}")
-        return "⚠️ Ошибка при работе с ИИ."
-
-
-# =========================
-# AI DEMO ENTRY
-# =========================
-@router.callback_query(F.data == "ai_demo")
-async def ai_demo_info(call: CallbackQuery):
-    await call.message.answer(
-        "🤖 <b>Демо ИИ-ассистента</b>\n\n"
-        "Напиши любой вопрос про бизнес, клиентов или Telegram-ботов.\n"
-        "Я отвечу в формате делового ассистента.",
-        reply_markup=back_menu(),
-    )
-
-
-# =========================
-# AI FREE CHAT
-# =========================
-@router.message()
-async def ai_free_chat(msg: Message, state: FSMContext):
-    # если пользователь в форме — не мешаем
-    if await state.get_state() is not None:
+@router.callback_query(F.data == "admin_stats")
+async def admin_stats(call: CallbackQuery):
+    if call.from_user.id != OWNER_ID:
         return
 
-    text = (msg.text or "").strip()
-    if not text:
-        return
+    users, starts, cases, lead_started, leads = get_stats()
 
-    reply = await yandex_gpt_request(text)
-    await msg.answer(reply)
-
-
-# =========================
-# RESET
-# =========================
-@router.message(Command("reset"))
-async def reset_handler(msg: Message, state: FSMContext):
-    await state.clear()
-    await msg.answer(
-        "🔄 Сессию сбросил. Можно начать заново — /start"
+    text = (
+        "📊 <b>Статистика бота</b>\n\n"
+        f"👤 Пользователей: {users}\n"
+        f"🚪 Зашли: {starts}\n"
+        f"📌 Кейсы: {cases}\n"
+        f"✍️ Начали заявку: {lead_started}\n"
+        f"✅ Заявок: {leads}"
     )
+
+    await call.message.answer(text, reply_markup=back_menu())
 
 
 # =========================
