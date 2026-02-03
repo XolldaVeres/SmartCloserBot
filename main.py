@@ -1,3 +1,14 @@
+# ================================
+#  BOT MAKER — ПОРТФОЛИО-БОТ (FULL)
+#  Примеры работ, тарифы, заявка, ИИ-демо
+#  + КЕЙСЫ (альбомом: 3 фото в связке + текст)
+#  + ОТЗЫВЫ (картинками)
+#
+#  OpenAI -> YandexGPT
+#  Google Sheets -> УДАЛЕНО (как лишнее)
+#  Один файл main.py (MVP-friendly)
+# ================================
+
 import os
 import asyncio
 import logging
@@ -47,6 +58,7 @@ bot = Bot(
     token=TOKEN,
     default=DefaultBotProperties(parse_mode=ParseMode.HTML)
 )
+
 dp = Dispatcher(storage=MemoryStorage())
 router = Router()
 dp.include_router(router)
@@ -56,6 +68,9 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(message)s"
 )
 
+# =========================
+# UTILS
+# =========================
 def now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
@@ -79,7 +94,10 @@ def main_menu() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="✍️ Оставить заявку", callback_data="leave_request")],
             [InlineKeyboardButton(text="🤖 Демо ИИ-бота", callback_data="ai_demo")],
             [InlineKeyboardButton(text="📍 Где используют ботов", callback_data="use_cases")],
-            [InlineKeyboardButton(text="🌐 Мой сайт", url="https://xolldaveres.github.io/#top")],
+            [InlineKeyboardButton(
+                text="🌐 Мой сайт",
+                url="https://xolldaveres.github.io/#top"
+            )],
         ]
     )
 
@@ -89,7 +107,6 @@ def back_menu() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_home")]
         ]
     )
-
 # =========================
 # START
 # =========================
@@ -163,7 +180,6 @@ async def portfolio_handler(call: CallbackQuery):
 
     await call.message.answer(text, reply_markup=back_menu())
 
-
 # =========================
 # CASES
 # =========================
@@ -215,12 +231,13 @@ async def cases_handler(call: CallbackQuery):
     for case in cases:
         album = MediaGroupBuilder(caption=case["caption"])
         added = 0
+
         for img in case["images"]:
             if os.path.exists(img):
                 album.add_photo(FSInputFile(img))
                 added += 1
 
-        if added:
+        if added > 0:
             any_sent = True
             await call.message.answer_media_group(album.build())
 
@@ -235,42 +252,142 @@ async def cases_handler(call: CallbackQuery):
         "Если нужен похожий бот — нажми «Оставить заявку».",
         reply_markup=back_menu(),
     )
+# =========================
+# PRICES
+# =========================
+@router.callback_query(F.data == "prices")
+async def prices_handler(call: CallbackQuery):
+    text = (
+        "💼 <b>Формат работы</b>\n\n"
+        "<b>Базовые решения</b>\n"
+        "Подходят для понятных задач: заявки, запись, структура услуг.\n"
+        "Минимум лишнего — бот делает конкретную функцию.\n\n"
+        "<b>Проектные решения</b>\n"
+        "Когда важно выстроить логику, сценарии и контроль процессов.\n"
+        "Проектирование, тестирование и доработка под реальное использование.\n\n"
+        "<b>ИИ-ассистенты</b>\n"
+        "Telegram как точка общения с клиентами: ответы, навигация, первичный контакт.\n"
+        "Сценарии настраиваются под бизнес, а не «как у всех».\n\n"
+        "Стоимость зависит от задачи и объёма работ.\n"
+        "Сначала обсуждаем цель — потом предлагаем решение."
+    )
+
+    await call.message.answer(text, reply_markup=back_menu())
+
 
 # =========================
-# PRICES / FEEDBACK / USE CASES
-# (БЕЗ ИЗМЕНЕНИЙ — ОСТАВЛЕНЫ КАК У ТЕБЯ)
+# FEEDBACK (IMAGES)
 # =========================
+@router.callback_query(F.data == "feedback")
+async def feedback_handler(call: CallbackQuery):
+    folder = "images/reviews"
 
-# ... код полностью совпадает с тем, что ты прислал ...
+    if not os.path.isdir(folder):
+        await call.message.answer(
+            "Пока здесь нет отзывов в картинках, но текстовые могу прислать вручную.",
+            reply_markup=back_menu(),
+        )
+        return
 
+    files = sorted(os.listdir(folder))
+    sent_any = False
+
+    for filename in files:
+        path = os.path.join(folder, filename)
+        if os.path.isfile(path):
+            sent_any = True
+            await call.message.answer_photo(
+                FSInputFile(path),
+                caption="Отзыв клиента",
+            )
+
+    if sent_any:
+        await call.message.answer(
+            "Если хочешь похожий результат — можно оставить заявку прямо здесь.",
+            reply_markup=back_menu(),
+        )
+    else:
+        await call.message.answer(
+            "Пока здесь нет отзывов, но скоро появятся.",
+            reply_markup=back_menu(),
+        )
+
+
+# =========================
+# USE CASES
+# =========================
+@router.callback_query(F.data == "use_cases")
+async def use_cases_handler(call: CallbackQuery):
+    text = (
+        "📍 <b>Где используют Telegram-ботов:</b>\n\n"
+        "• Салоны красоты\n"
+        "• Массаж, SPA, стоматология\n"
+        "• Автосервисы, детейлинг\n"
+        "• Онлайн-школы и курсы\n"
+        "• Небольшие студии и мастерские\n"
+        "• Услуги мастеров (ремонт, дизайн, консультации)\n\n"
+        "<b>Зачем:</b>\n"
+        "— заявки 24/7\n"
+        "— меньше ручных ответов\n"
+        "— аккуратная база клиентов\n"
+        "— больше доверия к проекту\n\n"
+        "Если хочешь автоматизировать часть рутины — предложу вариант под твою нишу."
+    )
+
+    await call.message.answer(text, reply_markup=back_menu())
 # =========================
 # LEAD FORM
 # =========================
 @router.callback_query(F.data == "leave_request")
 async def leave_request(call: CallbackQuery, state: FSMContext):
     await state.set_state(LeadForm.name)
-    await call.message.answer("✍️ Как тебя зовут?", reply_markup=back_menu())
+    await call.message.answer(
+        "✍️ Как тебя зовут?",
+        reply_markup=back_menu()
+    )
+
 
 @router.message(LeadForm.name)
 async def lead_name(msg: Message, state: FSMContext):
-    await state.update_data(name=(msg.text or "").strip())
+    name = (msg.text or "").strip()
+    if not name:
+        await msg.answer(
+            "Напиши, пожалуйста, имя, чтобы я понимал, как к тебе обращаться."
+        )
+        return
+
+    await state.update_data(name=name)
     await state.set_state(LeadForm.contact)
-    await msg.answer("📲 Оставь удобный контакт: @username или телефон.")
+    await msg.answer(
+        "📲 Оставь удобный контакт: @username или телефон."
+    )
+
 
 @router.message(LeadForm.contact)
 async def lead_contact(msg: Message, state: FSMContext):
+    contact = (msg.text or "").strip()
+    if not contact:
+        await msg.answer(
+            "Нужен контакт, чтобы я мог ответить. Напиши @username или телефон."
+        )
+        return
+
     data = await state.get_data()
+    name = data.get("name", "—")
 
     text = (
         "📩 <b>Новая заявка</b>\n\n"
-        f"👤 Имя: {data.get('name')}\n"
-        f"📲 Контакт: {msg.text}\n"
+        f"👤 Имя: {name}\n"
+        f"📲 Контакт: {contact}\n"
         f"🆔 User ID: <code>{msg.from_user.id}</code>\n"
         f"⌚ Время: {now_str()}"
     )
 
-    if OWNER_ID:
-        await bot.send_message(OWNER_ID, text)
+    try:
+        if OWNER_ID:
+            await bot.send_message(OWNER_ID, text)
+    except Exception as e:
+        logging.error(f"[OWNER_NOTIFY ERROR] {e}")
 
     await msg.answer(
         "✅ Спасибо! Заявка сохранена. Я свяжусь с тобой по указанному контакту.\n\n"
@@ -279,8 +396,9 @@ async def lead_contact(msg: Message, state: FSMContext):
     )
     await state.clear()
 
+
 # =========================
-# YANDEX GPT
+# YANDEX GPT (AI CORE)
 # =========================
 async def yandex_gpt_request(prompt: str) -> str:
     if not YANDEX_API_KEY:
@@ -300,16 +418,44 @@ async def yandex_gpt_request(prompt: str) -> str:
             "maxTokens": 320,
         },
         "messages": [
-            {"role": "system", "text": "Ты деловой Telegram-ассистент."},
-            {"role": "user", "text": prompt},
+            {
+                "role": "system",
+                "text": (
+                    "Ты деловой Telegram-ассистент.\n"
+                    "Отвечай кратко (2–4 предложения).\n"
+                    "Фокус: бизнес, автоматизация, Telegram-боты.\n"
+                    "Без воды и лишних эмоций."
+                ),
+            },
+            {
+                "role": "user",
+                "text": prompt,
+            },
         ],
     }
 
-    async with aiohttp.ClientSession() as session:
-        async with session.post(url, headers=headers, json=payload) as resp:
-            data = await resp.json()
-            return data["result"]["alternatives"][0]["message"]["text"].strip()
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                url,
+                headers=headers,
+                json=payload,
+                timeout=YANDEX_TIMEOUT_SEC,
+            ) as resp:
+                if resp.status != 200:
+                    logging.error(f"[YANDEX GPT HTTP {resp.status}]")
+                    return "⚠️ ИИ сейчас недоступен. Попробуй позже."
 
+                data = await resp.json()
+                return data["result"]["alternatives"][0]["message"]["text"].strip()
+    except Exception as e:
+        logging.error(f"[YANDEX GPT ERROR] {e}")
+        return "⚠️ Ошибка при работе с ИИ."
+
+
+# =========================
+# AI DEMO ENTRY
+# =========================
 @router.callback_query(F.data == "ai_demo")
 async def ai_demo_info(call: CallbackQuery):
     await call.message.answer(
@@ -319,13 +465,34 @@ async def ai_demo_info(call: CallbackQuery):
         reply_markup=back_menu(),
     )
 
+
+# =========================
+# AI FREE CHAT
+# =========================
 @router.message()
 async def ai_free_chat(msg: Message, state: FSMContext):
+    # если пользователь в форме — не мешаем
     if await state.get_state() is not None:
         return
 
-    reply = await yandex_gpt_request(msg.text)
+    text = (msg.text or "").strip()
+    if not text:
+        return
+
+    reply = await yandex_gpt_request(text)
     await msg.answer(reply)
+
+
+# =========================
+# RESET
+# =========================
+@router.message(Command("reset"))
+async def reset_handler(msg: Message, state: FSMContext):
+    await state.clear()
+    await msg.answer(
+        "🔄 Сессию сбросил. Можно начать заново — /start"
+    )
+
 
 # =========================
 # MAIN
@@ -333,6 +500,7 @@ async def ai_free_chat(msg: Message, state: FSMContext):
 async def main():
     logging.info("🚀 SmartCloserBot запущен")
     await dp.start_polling(bot)
+
 
 if __name__ == "__main__":
     asyncio.run(main())
