@@ -150,27 +150,46 @@ def get_stats():
     with get_db() as conn:
         cur = conn.cursor()
 
-        users = cur.execute(
-            "SELECT COUNT(*) FROM users"
-        ).fetchone()[0]
+        # Уникальные пользователи (кроме тебя)
+        users = cur.execute("""
+            SELECT COUNT(*)
+            FROM users
+            WHERE user_id != ?
+        """, (OWNER_ID,)).fetchone()[0]
 
-        starts = cur.execute(
-            "SELECT COUNT(*) FROM events WHERE event = 'start'"
-        ).fetchone()[0]
+        # Уникальные люди, которые нажали /start (кроме тебя)
+        starts = cur.execute("""
+            SELECT COUNT(DISTINCT user_id)
+            FROM events
+            WHERE event = 'start'
+              AND user_id != ?
+        """, (OWNER_ID,)).fetchone()[0]
 
-        cases = cur.execute(
-            "SELECT COUNT(*) FROM events WHERE event = 'cases'"
-        ).fetchone()[0]
+        # Уникальные люди, которые нажали "Кейсы"
+        cases = cur.execute("""
+            SELECT COUNT(DISTINCT user_id)
+            FROM events
+            WHERE event = 'cases'
+              AND user_id != ?
+        """, (OWNER_ID,)).fetchone()[0]
 
-        lead_started = cur.execute(
-            "SELECT COUNT(*) FROM events WHERE event = 'lead_start'"
-        ).fetchone()[0]
+        # Уникальные люди, которые начали заявку
+        lead_started = cur.execute("""
+            SELECT COUNT(DISTINCT user_id)
+            FROM events
+            WHERE event = 'lead_start'
+              AND user_id != ?
+        """, (OWNER_ID,)).fetchone()[0]
 
-        leads = cur.execute(
-            "SELECT COUNT(*) FROM leads"
-        ).fetchone()[0]
+        # Реальные заявки (кроме тебя)
+        leads = cur.execute("""
+            SELECT COUNT(*)
+            FROM leads
+            WHERE user_id != ?
+        """, (OWNER_ID,)).fetchone()[0]
 
         return users, starts, cases, lead_started, leads
+
 
 # =========================
 # FSM
