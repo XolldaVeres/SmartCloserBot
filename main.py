@@ -637,13 +637,14 @@ async def lead_contact(msg: Message, state: FSMContext):
     except Exception as e:
         logging.error(f"[OWNER_NOTIFY ERROR] {e}")
 
-await msg.answer(
-    "✅ Спасибо! Заявка сохранена.\n\n"
-    "Я свяжусь с тобой по указанному контакту,\n"
-    "чтобы обсудить задачу и возможное решение.\n\n"
-    "Пока можешь посмотреть примеры проектов в боте.",
-    reply_markup=main_menu(msg.from_user.id),
-)
+    await msg.answer(
+        "✅ Спасибо! Заявка сохранена.\n\n"
+        "Я свяжусь с тобой по указанному контакту,\n"
+        "чтобы обсудить задачу и возможное решение.\n\n"
+        "Пока можешь посмотреть примеры проектов в боте.",
+        reply_markup=main_menu(msg.from_user.id),
+    )
+
     await state.clear()
 
 
