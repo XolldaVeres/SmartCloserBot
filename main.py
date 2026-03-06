@@ -326,7 +326,7 @@ async def portfolio_handler(call: CallbackQuery):
         "• SimpleCRMbot — упрощённая CRM-логика внутри Telegram\n\n"
 
         "<b>AI и диалоговые сценарии</b>\n"
-        "• @SmartCloserBot — AI-ассистент для объяснения услуг\n"
+        "• @SmartCloser15Bot — AI-ассистент для объяснения услуг\n"
         "• @LifeSenseAIbot — AI-ассистент в нише психологических консультаций\n"
         "• @mySoulTarotBot — сложная диалоговая логика взаимодействия\n\n"
 
