@@ -121,10 +121,10 @@ python main.py
 ├── requirements.txt
 ├── Procfile
 ├── memory.json
-├── images/
+├── images
 │ ├── photo1.jpg
-│ ├── cases/
-│ └── reviews/
+│ ├── cases
+│ └── reviews
 └── bot.db
 
 ## Контакты
