@@ -114,17 +114,17 @@ OWNER_ID=your_telegram_user_id
 4. Запуск
 python main.py
 
-## Структура проекта
 
+## Структура проекта
 .
 ├── main.py
 ├── requirements.txt
 ├── Procfile
 ├── memory.json
 ├── images/
-│   ├── photo1.jpg
-│   ├── cases/
-│   └── reviews/
+│ ├── photo1.jpg
+│ ├── cases/
+│ └── reviews/
 └── bot.db
 
 ## Контакты
