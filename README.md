@@ -129,6 +129,5 @@ python main.py
 
 ## Контакты
 
-Telegram: @xolldaveres
-Сайт: https://xolldaveres.github.io/#top
-
+- Telegram: [@xolldaveres](https://t.me/xolldaveres)
+- Сайт: [xolldaveres.github.io](https://xolldaveres.github.io/#top)
