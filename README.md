@@ -116,17 +116,18 @@ python main.py
 
 
 ## Структура проекта
-.
-├── main.py
-├── requirements.txt
-├── Procfile
-├── memory.json
-├── images
-│ ├── photo1.jpg
-│ ├── cases
-│ └── reviews
-└── bot.db
 
+- main.py
+- requirements.txt
+- Procfile
+- memory.json
+- images/
+  - photo1.jpg
+  - cases/
+  - reviews/
+- bot.db
+  
+  
 ## Контакты
 
 - Telegram: [@xolldaveres](https://t.me/xolldaveres)
