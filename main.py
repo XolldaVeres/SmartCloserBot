@@ -203,7 +203,7 @@ class LeadForm(StatesGroup):
 # =========================
 def main_menu(user_id: int) -> InlineKeyboardMarkup:
     keyboard = [
-        [InlineKeyboardButton(text="📂 Примеры работ", callback_data="portfolio")],
+        [InlineKeyboardButton(text="📂 Мои работы", callback_data="portfolio")],
         [InlineKeyboardButton(text="📌 Кейсы", callback_data="cases")],
         [InlineKeyboardButton(text="💰 Тарифы", callback_data="prices")],
         [InlineKeyboardButton(text="⭐ Отзывы", callback_data="feedback")],
@@ -268,7 +268,7 @@ async def start_handler(msg: Message, state: FSMContext):
         "2️⃣ проектирование сценариев и логики бота\n"
         "3️⃣ разработка, тестирование и внедрение системы\n\n"
 
-        "В этом боте можно посмотреть мои проекты, примеры решений и формат сотрудничества."
+        "Здесь можно посмотреть мои работы и оставить заявку."
     )
 
     photo_path = "images/photo1.jpg"
@@ -312,7 +312,6 @@ async def portfolio_handler(call: CallbackQuery):
     text = (
         "📂 <b>Проекты и реализованные решения</b>\n\n"
 
-        "Ниже — примеры систем, которые я проектировал и внедрял.\n"
         "Каждый бот создавался под конкретную бизнес-задачу: автоматизация, обработка лидов, консультации и AI-ассистенты.\n\n"
 
         "🔥 <b>Ключевые проекты</b>\n"
@@ -641,8 +640,7 @@ async def lead_contact(msg: Message, state: FSMContext):
     await msg.answer(
         "✅ Спасибо! Заявка сохранена.\n\n"
         "Я свяжусь с тобой по указанному контакту,\n"
-        "чтобы обсудить задачу и возможное решение.\n\n"
-        "Пока можешь посмотреть примеры проектов в боте.",
+        "чтобы обсудить задачу.",
         reply_markup=main_menu(msg.from_user.id),
     )
 
