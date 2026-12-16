@@ -10,6 +10,7 @@ import sqlite3
 import asyncio
 import logging
 from datetime import datetime
+from html import escape
 
 from dotenv import load_dotenv
 
@@ -284,7 +285,8 @@ async def start_handler(msg: Message, state: FSMContext):
 
 
 @router.callback_query(F.data == "back_home")
-async def back_home(call: CallbackQuery):
+async def back_home(call: CallbackQuery, state: FSMContext):
+    await state.clear()
     # analytics (optional)
     try:
         register_user(call.from_user)
@@ -584,6 +586,7 @@ async def leave_request(call: CallbackQuery, state: FSMContext):
     except Exception as e:
         logging.error(f"[ANALYTICS lead_start ERROR] {e}")
 
+    await state.clear()
     await state.set_state(LeadForm.name)
     await call.message.answer(
         "✍️ Как тебя зовут?",
@@ -603,40 +606,62 @@ async def lead_name(msg: Message, state: FSMContext):
     await state.update_data(name=name)
     await state.set_state(LeadForm.contact)
     await msg.answer(
-        "📲 Оставь удобный контакт: @username или телефон."
+        "📲 Оставь удобный контакт: @username или телефон.",
+        reply_markup=back_menu(),
     )
 
 
 @router.message(LeadForm.contact)
 async def lead_contact(msg: Message, state: FSMContext):
+    data = await state.get_data()
     contact = (msg.text or "").strip()
+    if contact == "/retry":
+        contact = data.get("pending_contact", "")
     if not contact:
         await msg.answer(
             "Нужен контакт, чтобы я мог ответить. Напиши @username или телефон."
         )
         return
 
-    data = await state.get_data()
     name = data.get("name", "—")
 
     try:
         save_lead(msg.from_user.id, name, contact)
-    except Exception as e:
-        logging.error(f"[SAVE LEAD ERROR] {e}")
+    except sqlite3.Error:
+        logging.exception("[SAVE LEAD ERROR]")
+        await state.update_data(pending_contact=contact)
+        await msg.answer(
+            "Не удалось сохранить заявку. Нажми /retry, чтобы повторить, "
+            "или отправь другой контакт. Возврат в меню отменит заявку.",
+            reply_markup=back_menu(),
+        )
+        return
 
+    # Запись уже зафиксирована. Сбой отправки сообщения не должен повторять INSERT.
+    await state.clear()
     text = (
         "📩 <b>Новая заявка</b>\n\n"
-        f"👤 Имя: {name}\n"
-        f"📲 Контакт: {contact}\n"
+        f"👤 Имя: {escape(name)}\n"
+        f"📲 Контакт: {escape(contact)}\n"
         f"🆔 User ID: <code>{msg.from_user.id}</code>\n"
         f"⌚ Время: {now_str()}"
     )
 
+    notified = False
     try:
         if OWNER_ID:
             await bot.send_message(OWNER_ID, text)
+            notified = True
     except Exception as e:
         logging.error(f"[OWNER_NOTIFY ERROR] {e}")
+
+    if not notified:
+        await msg.answer(
+            "Заявка сохранена. Отправка уведомления владельцу не подтверждена. "
+            "Повторно отправлять заявку не нужно.",
+            reply_markup=main_menu(msg.from_user.id),
+        )
+        return
 
     await msg.answer(
         "✅ Спасибо! Заявка сохранена.\n\n"
@@ -645,9 +670,6 @@ async def lead_contact(msg: Message, state: FSMContext):
         "Пока можешь посмотреть примеры проектов в боте.",
         reply_markup=main_menu(msg.from_user.id),
     )
-
-    await state.clear()
-
 
 # =========================
 # ADMIN STATS
