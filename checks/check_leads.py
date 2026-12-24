@@ -1,16 +1,18 @@
 """Check the lead form offline. Python 3.10+, standard library only."""
 import asyncio
+import importlib.util
 import inspect
 import json
 import os
-from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent))
 
 
 def load_bot(source, work):
@@ -28,18 +30,25 @@ def load_bot(source, work):
                             InlineKeyboardMarkup=NS, InlineKeyboardButton=NS),
         "aiogram.enums": NS(ParseMode=NS(HTML="HTML")),
         "aiogram.filters": NS(Command=Mock()),
+        "aiogram.exceptions": NS(AiogramError=RuntimeError),
         "aiogram.fsm.state": NS(State=object, StatesGroup=object),
         "aiogram.fsm.context": NS(FSMContext=object),
-        "aiogram.fsm.storage.memory": NS(MemoryStorage=Mock()),
+        "aiogram.fsm.storage.memory": NS(MemoryStorage=Mock(), SimpleEventIsolation=Mock()),
+        "aiogram.utils.callback_answer": NS(CallbackAnswerMiddleware=Mock()),
         "aiogram.client.default": NS(DefaultBotProperties=Mock()),
         "aiogram.utils.media_group": NS(MediaGroupBuilder=Mock()),
     }
-    filename = str(work / "main.py")
-    scope = {"__name__": "isolated_source", "__file__": filename}
+    filename = work / "main.py"
+    filename.write_bytes(source)
+    spec = importlib.util.spec_from_file_location("isolated_source", filename)
+    module = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, modules), patch.dict(
         os.environ, {"TOKEN": "local-test", "OWNER_ID": "7"}, clear=True
     ):
-        exec(compile(source, filename, "exec"), scope)
+        spec.loader.exec_module(module)
+    scope = vars(module)
+    scope.update(bot=modules["aiogram"].Bot(), OWNER_ID=7, store=scope["Store"](scope["DB_PATH"]))
+    scope["store"].initialize(7, bot_id=101)
     return scope
 
 
@@ -66,7 +75,7 @@ async def scenario(source, case, work):
     mod = load_bot(source, work)
     form = Form()
     user = NS(id=42, first_name="Тест", username="test")
-    msg = NS(from_user=user, answer=AsyncMock())
+    msg = NS(from_user=user, message_id=1, answer=AsyncMock())
     call = NS(from_user=user, message=msg)
     send = mod["bot"].send_message
     steps = mod["LeadForm"]
@@ -101,8 +110,8 @@ async def scenario(source, case, work):
         rows = sql("SELECT user_id, name, contact FROM leads ORDER BY id")
         reply = msg.answer.await_args.args[0]
         state = "name" if form.step is steps.name else "contact" if form.step is steps.contact else "-"
-        return dict(rows=rows, reply=reply.splitlines()[0], notifications=send.await_count,
-                    step=state, data=form.data.copy())
+        return {"rows": rows, "reply": reply.splitlines()[0], "notifications": send.await_count,
+                "step": state, "data": form.data.copy()}
 
     await mod["leave_request"](call, form)
     if case == "cancel_name":
@@ -130,7 +139,7 @@ async def scenario(source, case, work):
         first = observe()
         history.append(first)
         stayed = (form.step is steps.contact and not first["rows"] and not send.await_count
-                  and first["data"] == {"name": name, "pending_contact": contact}
+                  and first["data"] == {"name": name, "pending_contact": contact, "pending_message_id": msg.message_id}
                   and "Не удалось сохранить" in first["reply"] and "/retry" in first["reply"])
         if case == "db_error":
             return stayed, history

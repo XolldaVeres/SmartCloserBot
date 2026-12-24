@@ -1,705 +1,490 @@
-# ================================
-#  BOT MAKER — ПОРТФОЛИО-БОТ (FULL)
-#  + SQLite аналитика
-#  + Админ-кнопка со статистикой
-#  + БЕЗ ИИ
-# ================================
+"""SmartCloserBot. Private chats only. Nothing connects or opens a DB on import."""
 
-import os
-import sqlite3
 import asyncio
 import logging
-from datetime import datetime
+import os
+import re
+import sqlite3
+from datetime import UTC, datetime
 from html import escape
-
-from dotenv import load_dotenv
+from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F, Router
-from aiogram.types import (
-    Message,
-    CallbackQuery,
-    FSInputFile,
-    InlineKeyboardMarkup,
-    InlineKeyboardButton,
-)
-from aiogram.enums import ParseMode
-from aiogram.filters import Command
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
-from aiogram.utils.media_group import MediaGroupBuilder
-
-# =========================
-# ENV
-# =========================
-load_dotenv()
-
-TOKEN = os.getenv("TOKEN", "").strip()
-OWNER_ID = int(os.getenv("OWNER_ID", "0") or 0)
-
-if not TOKEN:
-    raise RuntimeError("❌ TOKEN не задан в .env")
-
-# =========================
-# BOT INIT
-# =========================
-bot = Bot(
-    token=TOKEN,
-    default=DefaultBotProperties(parse_mode=ParseMode.HTML)
+from aiogram.enums import ParseMode
+from aiogram.exceptions import AiogramError
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
 )
+from aiogram.utils.callback_answer import CallbackAnswerMiddleware
+from dotenv import load_dotenv
 
-dp = Dispatcher(storage=MemoryStorage())
-router = Router()
-dp.include_router(router)
+from delivery import Rejected, card, deliver, worker
+from store import DIRECT, MAX_PAGE, Store
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s"
-)
-
-# =========================
-# UTILS
-# =========================
-def now_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M")
-
-# =========================
-# DATABASE (SQLite)
-# =========================
-DB_PATH = os.path.join(os.path.dirname(__file__), "bot.db")
-
-def get_db():
-    return sqlite3.connect(DB_PATH)
-
-def init_db():
-    with get_db() as conn:
-        cur = conn.cursor()
-
-        cur.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY,
-            username TEXT,
-            first_name TEXT,
-            joined_at TEXT
-        )
-        """)
-
-        cur.execute("""
-        CREATE TABLE IF NOT EXISTS events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER,
-            event TEXT,
-            created_at TEXT
-        )
-        """)
-
-        cur.execute("""
-        CREATE TABLE IF NOT EXISTS leads (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER,
-            name TEXT,
-            contact TEXT,
-            created_at TEXT
-        )
-        """)
-
-        conn.commit()
-
-def register_user(user):
-    with get_db() as conn:
-        cur = conn.cursor()
-        cur.execute("""
-        INSERT OR IGNORE INTO users (user_id, username, first_name, joined_at)
-        VALUES (?, ?, ?, ?)
-        """, (
-            user.id,
-            user.username or "",
-            user.first_name or "",
-            now_str()
-        ))
-        conn.commit()
-
-def log_event(user_id: int, event: str):
-    with get_db() as conn:
-        cur = conn.cursor()
-        cur.execute("""
-        INSERT INTO events (user_id, event, created_at)
-        VALUES (?, ?, ?)
-        """, (
-            user_id,
-            event,
-            now_str()
-        ))
-        conn.commit()
-
-def save_lead(user_id: int, name: str, contact: str):
-    with get_db() as conn:
-        cur = conn.cursor()
-        cur.execute("""
-        INSERT INTO leads (user_id, name, contact, created_at)
-        VALUES (?, ?, ?, ?)
-        """, (
-            user_id,
-            name,
-            contact,
-            now_str()
-        ))
-        conn.commit()
-
-def get_stats():
-    with get_db() as conn:
-        cur = conn.cursor()
-
-        # Уникальные пользователи (кроме тебя)
-        users = cur.execute("""
-            SELECT COUNT(*)
-            FROM users
-            WHERE user_id != ?
-        """, (OWNER_ID,)).fetchone()[0]
-
-        # Уникальные люди, которые нажали /start (кроме тебя)
-        starts = cur.execute("""
-            SELECT COUNT(DISTINCT user_id)
-            FROM events
-            WHERE event = 'start'
-              AND user_id != ?
-        """, (OWNER_ID,)).fetchone()[0]
-
-        # Уникальные люди, которые нажали "Кейсы"
-        cases = cur.execute("""
-            SELECT COUNT(DISTINCT user_id)
-            FROM events
-            WHERE event = 'cases'
-              AND user_id != ?
-        """, (OWNER_ID,)).fetchone()[0]
-
-        # Уникальные люди, которые начали заявку
-        lead_started = cur.execute("""
-            SELECT COUNT(DISTINCT user_id)
-            FROM events
-            WHERE event = 'lead_start'
-              AND user_id != ?
-        """, (OWNER_ID,)).fetchone()[0]
-
-        # Реальные заявки (кроме тебя)
-        leads = cur.execute("""
-            SELECT COUNT(*)
-            FROM leads
-            WHERE user_id != ?
-        """, (OWNER_ID,)).fetchone()[0]
-
-        return users, starts, cases, lead_started, leads
+DB_PATH = Path(__file__).with_name("bot.db")
+STAGES = {"new": "ожидает ответа", "taken": "в работе", "done": "закрыта", "archive": "в архиве"}
+LOG = logging.getLogger(__name__)
+# Populated by main() or an isolated test fixture. One bot per process.
+bot: Bot
+OWNER_ID: int
+store: Store
 
 
-# =========================
-# FSM
-# =========================
 class LeadForm(StatesGroup):
     name = State()
     contact = State()
 
-# =========================
-# MENUS
-# =========================
+
+PAGES = {
+    "portfolio": (
+        "Примеры работ",
+        (
+            "<b>С чего начать знакомство</b>\n\n"
+            "• <a href='https://xolldaveres.github.io/cases/booking.html'>Запись на массаж</a>. "
+            "Сверьте время в подтверждении клиента и расписании специалиста.\n\n"
+            "• <a href='https://xolldaveres.github.io/examples/knowledge-ai.html'>Проверка ответа по инструкции</a>. "
+            "Посмотрите, какие лишние пункты модель включила в ссылку.\n\n"
+            "• SmartCloser. Форма заявки и история сбоя доступны в разделе «Как проверяю»."
+        ),
+    ),
+    "cases": (
+        "Как проверяю",
+        (
+            "<b>Что будет, если база недоступна?</b>\n\n"
+            "В ранней версии бот мог поблагодарить за заявку даже после отказа базы. "
+            "На стенде запись блокирует триггер SQLite. "
+            "Теперь при ошибке бот предлагает повторить отправку или отменить её.\n\n"
+            "Если данные уже записаны, а уведомление не ушло, в этой версии за повтор отвечает очередь. "
+            "Номер заявки сохраняется.\n\n"
+            "<a href='https://github.com/XolldaVeres/SmartCloserBot/tree/follow-up-queue/tests'>"
+            "Открытые тесты этой версии</a> · обмен с Telegram имитируется."
+        ),
+    ),
+    "prices": (
+        "Формат работы",
+        (
+            "<b>Как оценить задачу</b>\n\n"
+            "Опишите, кто будет пользоваться ботом и где должен появиться результат. "
+            "Например, мастер открывает список записей на завтра.\n\n"
+            "Можно начать с одной доработки. Обсудим критерий приёмки, сроки и стоимость до начала работы."
+        ),
+    ),
+    "use_cases": (
+        "Что автоматизировать",
+        (
+            "<b>Что сейчас приходится делать вручную?</b>\n\n"
+            "• Согласовывать время в переписке → показать свободные интервалы.\n"
+            "• Переносить контакты → сохранять заявку при заполнении формы.\n"
+            "• Искать потерянные уведомления → видеть очередь и повторять доставку."
+        ),
+    ),
+}
+
+
+def button(label, action):
+    return InlineKeyboardButton(text=label, callback_data=action)
+
+
 def main_menu(user_id: int) -> InlineKeyboardMarkup:
-    keyboard = [
-        [InlineKeyboardButton(text="📂 Примеры работ", callback_data="portfolio")],
-        [InlineKeyboardButton(text="📌 Кейсы", callback_data="cases")],
-        [InlineKeyboardButton(text="💰 Тарифы", callback_data="prices")],
-        [InlineKeyboardButton(text="⭐ Отзывы", callback_data="feedback")],
-        [InlineKeyboardButton(text="✍️ Оставить заявку", callback_data="leave_request")],
-        [InlineKeyboardButton(text="📍 Где используют ботов", callback_data="use_cases")],
-        [InlineKeyboardButton(
-            text="🌐 Мой сайт",
-            url="https://xolldaveres.github.io/#top"
-        )],
+    rows = [
+        [button(PAGES[key][0], key) for key in pair]
+        for pair in (("portfolio", "cases"), ("prices", "use_cases"))
     ]
-
-    if user_id == OWNER_ID:
-        keyboard.append(
-            [InlineKeyboardButton(text="📊 Админ / Статистика", callback_data="admin_stats")]
-        )
-
-    return InlineKeyboardMarkup(inline_keyboard=keyboard)
-
-def back_menu() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="back_home")]
+    rows.extend(
+        [
+            [button("Оставить заявку", "leave_request")],
+            [
+                InlineKeyboardButton(
+                    text="Портфолио на сайте", url="https://xolldaveres.github.io/"
+                )
+            ],
         ]
     )
+    if user_id == OWNER_ID:
+        rows.append(
+            [button("Статистика", "admin_stats"), button("Доставка", "admin_queue")]
+        )
+        rows.append([button("Открытые заявки", "admin_inbox")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
-# =========================
-# INIT DB ON START
-# =========================
-init_db()
-# =========================
-# START
-# =========================
-@router.message(Command("start"))
+
+def back_menu(*, request=False):
+    rows = [[button("Оставить заявку", "leave_request")]] if request else []
+    rows.append([button("Назад в меню", "back_home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def source_tag(text: str) -> str:
+    fields = text.split(maxsplit=1)
+    if len(fields) <= 1:
+        return DIRECT
+    return (
+        fields[1]
+        if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", fields[1])
+        else "(некорректная)"
+    )
+
+
+async def record(user_id, kind, source=DIRECT):
+    try:
+        await asyncio.to_thread(store.event, user_id, kind, source)
+    except sqlite3.Error as exc:
+        # Browsing the portfolio does not depend on analytics.
+        LOG.warning("analytics unavailable (%s)", type(exc).__name__)
+
+
 async def start_handler(msg: Message, state: FSMContext):
     await state.clear()
-
-    try:
-        register_user(msg.from_user)
-        log_event(msg.from_user.id, "start")
-    except Exception as e:
-        logging.error(f"[ANALYTICS start ERROR] {e}")
-
-    name = msg.from_user.first_name or "друг"
-    greet = f"👋 Привет, {name}!\n\n"
-
-    caption = (
-        f"{greet}"
-        "Я разрабатываю Telegram-ботов и AI-ассистентов, которые автоматизируют работу бизнеса и упрощают взаимодействие с клиентами.\n\n"
-
-        "Моя задача — не просто написать бота, а спроектировать полноценную систему:\n"
-        "понять логику бизнеса, выстроить сценарии взаимодействия и внедрить решение,\n"
-        "которое реально разгружает команду и систематизирует поток клиентов.\n\n"
-
-        "<b>Чаще всего я автоматизирую:</b>\n"
-        "• приём заявок и обработку лидов\n"
-        "• запись и первичную консультацию клиентов\n"
-        "• навигацию по услугам и продуктам\n"
-        "• AI-ассистентов для поддержки и продаж\n\n"
-
-        "<b>Как строится работа:</b>\n"
-        "1️⃣ анализ бизнес-процесса и задач\n"
-        "2️⃣ проектирование сценариев и логики бота\n"
-        "3️⃣ разработка, тестирование и внедрение системы\n\n"
-
-        "В этом боте можно посмотреть мои проекты, примеры решений и формат сотрудничества."
+    await record(
+        msg.from_user.id, "start", source_tag(msg.text or msg.caption or "/start")
     )
-
-    photo_path = "images/photo1.jpg"
-    if os.path.exists(photo_path):
-        await msg.answer_photo(
-            FSInputFile(photo_path),
-            caption=caption,
-            reply_markup=main_menu(msg.from_user.id)
-        )
-    else:
-        await msg.answer(caption, reply_markup=main_menu(msg.from_user.id))
-
-
-
-@router.callback_query(F.data == "back_home")
-async def back_home(call: CallbackQuery, state: FSMContext):
-    await state.clear()
-    # analytics (optional)
-    try:
-        register_user(call.from_user)
-        log_event(call.from_user.id, "back_home")
-    except Exception as e:
-        logging.error(f"[ANALYTICS back_home ERROR] {e}")
-
-    await call.message.answer(
-        "Чем могу помочь сейчас?",
-        reply_markup=main_menu(call.from_user.id)
-    )
-
-# =========================
-# PORTFOLIO
-# =========================
-@router.callback_query(F.data == "portfolio")
-async def portfolio_handler(call: CallbackQuery):
-
-    try:
-        register_user(call.from_user)
-        log_event(call.from_user.id, "portfolio")
-    except Exception as e:
-        logging.error(f"[ANALYTICS portfolio ERROR] {e}")
-
-    text = (
-        "📂 <b>Проекты и реализованные решения</b>\n\n"
-
-        "Ниже — примеры систем, которые я проектировал и внедрял.\n"
-        "Каждый бот создавался под конкретную бизнес-задачу: автоматизация, обработка лидов, консультации и AI-ассистенты.\n\n"
-
-        "🔥 <b>Ключевые проекты</b>\n"
-        "• <u>@KnowledgePilotBot</u> — AI-ассистент с базой знаний: отвечает на вопросы, анализирует информацию и помогает быстро находить нужные данные\n"
-        "• <u>@mySoulRelaxBot</u> — консультационный бот для услуг с логикой сопровождения клиента\n"
-        "• <u>@mySoulTarotBot</u> — сложная диалоговая система с ветвящейся логикой взаимодействия\n"
-        "• <u>@AfterDarkStayBot</u> — сценарный бот с навигацией по контенту и интерактивным взаимодействием\n\n"
-
-        "<b>Автоматизация записи и клиентских обращений</b>\n"
-        "• @myMassageSoulBot — система онлайн-записи на услуги без ручной переписки\n"
-        "• @DariaHairProBot — автоматизация записи, консультаций и взаимодействия с клиентами\n"
-        "• @SofaMasterBot — приём заявок на услуги и первичная квалификация клиентов\n\n"
-
-        "<b>Системы обработки заявок и лидогенерации</b>\n"
-        "• @LeadHarvesterBot — сбор, структурирование и обработка лидов\n"
-        "• @myClientFlowBot — фиксация заявок и управление клиентскими данными\n"
-        "• SimpleCRMbot — упрощённая CRM-система прямо внутри Telegram\n\n"
-
-        "<b>AI и интеллектуальные диалоговые системы</b>\n"
-        "• @SmartCloser15Bot — AI-ассистент для объяснения услуг и работы с возражениями\n"
-        "• @LifeSenseAIbot — AI-ассистент для психологических консультаций\n\n"
-
-        "🌐 <a href='https://xolldaveres.github.io/#top'>Описание проектов на сайте</a>\n\n"
-
-        "Я не использую шаблонные решения.\n"
-        "Каждый проект начинается с анализа задачи, проектирования логики и создания системы под конкретные процессы бизнеса."
-    )
-
-    await call.message.answer(text, reply_markup=back_menu())
-
-# =========================
-# CASES
-# =========================
-@router.callback_query(F.data == "cases")
-async def cases_handler(call: CallbackQuery):
-    # analytics
-    try:
-        register_user(call.from_user)
-        log_event(call.from_user.id, "cases")
-    except Exception as e:
-        logging.error(f"[ANALYTICS cases ERROR] {e}")
-
-    cases = [
-        {
-            "caption": (
-                "<b>Кейс: Telegram-система записи для частного мастера</b>\n\n"
-                "Клиент — частный специалист с регулярным потоком обращений.\n\n"
-                "<b>Задачи:</b>\n"
-                "— убрать хаос в личных сообщениях\n"
-                "— собрать услуги и цены в одном месте\n"
-                "— автоматизировать запись клиентов\n\n"
-                "<b>Решение:</b>\n"
-                "Спроектирована Telegram-система записи:\n"
-                "структура услуг, сценарий взаимодействия и передача данных владельцу.\n\n"
-                "<b>Результат:</b>\n"
-                "Клиент перестал тратить время на переписку,\n"
-                "а клиенты стали записываться самостоятельно.\n\n"
-                "<b>Формат:</b> проект под ключ."
-            ),
-            "images": [
-                "images/cases/case1_bot.jpg",
-                "images/cases/case1_payment.jpg",
-                "images/cases/case1_chat.jpg",
-            ],
-        },
-        {
-            "caption": (
-                "<b>Кейс: Telegram-система для Таро-практика</b>\n\n"
-                "Клиент — практикующий специалист.\n"
-                "Формат — консультации и дополнительные продукты.\n\n"
-                "<b>Задачи:</b>\n"
-                "— структурировать услуги и цены\n"
-                "— сократить ручную переписку\n"
-                "— дать быстрые ответы на частые вопросы\n\n"
-                "<b>Решение:</b>\n"
-                "Telegram-бот с разделами услуг, инфо-блоками и заявкой.\n"
-                "Настроена логика диалога и навигация по сценариям.\n\n"
-                "<b>Результат:</b>\n"
-                "Клиенты лучше понимают формат работы\n"
-                "и приходят более подготовленными.\n\n"
-                "<b>Формат:</b> проект под ключ."
-            ),
-            "images": [
-                "images/cases/case2_bot.jpg",
-                "images/cases/case2_payment.jpg",
-                "images/cases/case2_chat.jpg",
-            ],
-        },
-        {
-            "caption": (
-                "<b>Кейс: Telegram-система для психолога</b>\n\n"
-                "Клиент — практикующий психолог с постоянным потоком обращений.\n\n"
-                "<b>Задачи:</b>\n"
-                "— создать безопасную и понятную точку входа для клиентов\n"
-                "— структурировать услуги и формат работы\n"
-                "— снизить нагрузку на личные сообщения\n\n"
-                "<b>Решение:</b>\n"
-                "Спроектирована Telegram-система как цифровая приёмная:\n"
-                "навигация, сценарий первого контакта и аккуратная заявка.\n"
-                "Особый акцент — на доверительный тон и отсутствие давления.\n\n"
-                "<b>Результат:</b>\n"
-                "Клиент получает осознанные обращения,\n"
-                "а не поток хаотичных сообщений.\n\n"
-                "<b>Формат:</b> проект под ключ."
-            ),
-            "images": [
-                "images/cases/case3_bot.jpg",
-                "images/cases/case3_payment.jpg",
-                "images/cases/case3_chat.jpg",  
-            ],
-        },
-    ]
-
-    any_sent = False
-
-    for case in cases:
-        album = MediaGroupBuilder(caption=case["caption"])
-        added = 0
-
-        for img in case["images"]:
-            if os.path.exists(img):
-                album.add_photo(FSInputFile(img))
-                added += 1
-
-        if added > 0:
-            any_sent = True
-            await call.message.answer_media_group(album.build())
-
-    if not any_sent:
-        await call.message.answer(
-            "Пока кейсы не загружены. Добавь фото в папку images/cases и попробуй снова.",
-            reply_markup=back_menu(),
-        )
-        return
-
-    await call.message.answer(
-        "Если нужен похожий проект — нажми «Оставить заявку».",
-        reply_markup=back_menu(),
-    )
-
-# =========================
-# PRICES
-# =========================
-@router.callback_query(F.data == "prices")
-async def prices_handler(call: CallbackQuery):
-
-    try:
-        register_user(call.from_user)
-        log_event(call.from_user.id, "prices")
-    except Exception as e:
-        logging.error(f"[ANALYTICS prices ERROR] {e}")
-
-    text = (
-        "💼 <b>Формат сотрудничества</b>\n\n"
-
-        "<b>Разработка Telegram-ботов</b>\n"
-        "Создание ботов под конкретные задачи:\n"
-        "заявки, запись клиентов, навигация по услугам, клиентские кабинеты.\n\n"
-
-        "<b>Проектирование систем</b>\n"
-        "Когда нужен не просто бот, а продуманная логика:\n"
-        "сценарии взаимодействия, структура данных, интеграции.\n\n"
-
-        "<b>AI-ассистенты</b>\n"
-        "Использование ИИ для консультаций, поддержки клиентов\n"
-        "и автоматизации первичного общения.\n\n"
-
-        "<b>Интеграции</b>\n"
-        "Google Sheets, CRM, внешние сервисы и API.\n\n"
-
-        "Каждый проект начинается с обсуждения задачи и архитектуры решения."
-    )
-
-    await call.message.answer(text, reply_markup=back_menu())
-
-
-# =========================
-# FEEDBACK (IMAGES)
-# =========================
-@router.callback_query(F.data == "feedback")
-async def feedback_handler(call: CallbackQuery):
-    try:
-        register_user(call.from_user)
-        log_event(call.from_user.id, "feedback")
-    except Exception as e:
-        logging.error(f"[ANALYTICS feedback ERROR] {e}")
-
-    folder = "images/reviews"
-
-    if not os.path.isdir(folder):
-        await call.message.answer(
-            "Пока здесь нет отзывов в картинках, но текстовые могу прислать вручную.",
-            reply_markup=back_menu(),
-        )
-        return
-
-    files = sorted(os.listdir(folder))
-    sent_any = False
-
-    for filename in files:
-        path = os.path.join(folder, filename)
-        if os.path.isfile(path):
-            sent_any = True
-            await call.message.answer_photo(
-                FSInputFile(path),
-                caption="Отзыв клиента",
-            )
-
-    if sent_any:
-        await call.message.answer(
-            "Если хочешь похожий результат — можно оставить заявку прямо здесь.",
-            reply_markup=back_menu(),
-        )
-    else:
-        await call.message.answer(
-            "Пока здесь нет отзывов, но скоро появятся.",
-            reply_markup=back_menu(),
-        )
-
-
-# =========================
-# USE CASES
-# =========================
-@router.callback_query(F.data == "use_cases")
-async def use_cases_handler(call: CallbackQuery):
-
-    try:
-        register_user(call.from_user)
-        log_event(call.from_user.id, "use_cases")
-    except Exception as e:
-        logging.error(f"[ANALYTICS use_cases ERROR] {e}")
-
-    text = (
-        "📍 <b>Где используют Telegram-ботов</b>\n\n"
-
-        "Telegram-боты часто становятся удобной точкой входа для клиентов.\n"
-        "Они позволяют автоматизировать часть коммуникации и упростить процессы.\n\n"
-
-        "<b>Частые сферы применения:</b>\n"
-        "• салоны красоты и мастера услуг\n"
-        "• психологи и консультанты\n"
-        "• онлайн-курсы и образовательные проекты\n"
-        "• студии и мастерские\n"
-        "• сервисные компании\n"
-        "• небольшие команды без собственной CRM\n\n"
-
-        "<b>Что обычно автоматизируют:</b>\n"
-        "— сбор заявок\n"
-        "— запись клиентов\n"
-        "— ответы на частые вопросы\n"
-        "— навигацию по услугам\n"
-        "— первичную квалификацию клиента\n\n"
-
-        "Такие системы позволяют снизить нагрузку на команду\n"
-        "и сделать процесс общения с клиентами более структурированным."
-    )
-
-    await call.message.answer(text, reply_markup=back_menu())
-
-
-# =========================
-# LEAD FORM
-# =========================
-@router.callback_query(F.data == "leave_request")
-async def leave_request(call: CallbackQuery, state: FSMContext):
-    try:
-        register_user(call.from_user)
-        log_event(call.from_user.id, "lead_start")
-    except Exception as e:
-        logging.error(f"[ANALYTICS lead_start ERROR] {e}")
-
-    await state.clear()
-    await state.set_state(LeadForm.name)
-    await call.message.answer(
-        "✍️ Как тебя зовут?",
-        reply_markup=back_menu()
-    )
-
-
-@router.message(LeadForm.name)
-async def lead_name(msg: Message, state: FSMContext):
-    name = (msg.text or "").strip()
-    if not name:
-        await msg.answer(
-            "Напиши, пожалуйста, имя, чтобы я понимал, как к тебе обращаться."
-        )
-        return
-
-    await state.update_data(name=name)
-    await state.set_state(LeadForm.contact)
     await msg.answer(
-        "📲 Оставь удобный контакт: @username или телефон.",
-        reply_markup=back_menu(),
-    )
-
-
-@router.message(LeadForm.contact)
-async def lead_contact(msg: Message, state: FSMContext):
-    data = await state.get_data()
-    contact = (msg.text or "").strip()
-    if contact == "/retry":
-        contact = data.get("pending_contact", "")
-    if not contact:
-        await msg.answer(
-            "Нужен контакт, чтобы я мог ответить. Напиши @username или телефон."
-        )
-        return
-
-    name = data.get("name", "—")
-
-    try:
-        save_lead(msg.from_user.id, name, contact)
-    except sqlite3.Error:
-        logging.exception("[SAVE LEAD ERROR]")
-        await state.update_data(pending_contact=contact)
-        await msg.answer(
-            "Не удалось сохранить заявку. Нажми /retry, чтобы повторить, "
-            "или отправь другой контакт. Возврат в меню отменит заявку.",
-            reply_markup=back_menu(),
-        )
-        return
-
-    # Запись уже зафиксирована. Сбой отправки сообщения не должен повторять INSERT.
-    await state.clear()
-    text = (
-        "📩 <b>Новая заявка</b>\n\n"
-        f"👤 Имя: {escape(name)}\n"
-        f"📲 Контакт: {escape(contact)}\n"
-        f"🆔 User ID: <code>{msg.from_user.id}</code>\n"
-        f"⌚ Время: {now_str()}"
-    )
-
-    notified = False
-    try:
-        if OWNER_ID:
-            await bot.send_message(OWNER_ID, text)
-            notified = True
-    except Exception as e:
-        logging.error(f"[OWNER_NOTIFY ERROR] {e}")
-
-    if not notified:
-        await msg.answer(
-            "Заявка сохранена. Отправка уведомления владельцу не подтверждена. "
-            "Повторно отправлять заявку не нужно.",
-            reply_markup=main_menu(msg.from_user.id),
-        )
-        return
-
-    await msg.answer(
-        "✅ Спасибо! Заявка сохранена.\n\n"
-        "Я свяжусь с тобой по указанному контакту,\n"
-        "чтобы обсудить задачу и возможное решение.\n\n"
-        "Пока можешь посмотреть примеры проектов в боте.",
+        f"Здравствуйте, {escape(msg.from_user.first_name or 'гость')}!\n\n"
+        "Здесь собраны работы Василия Осипова по автоматизации и проверке ИИ. "
+        "Можно проверить примеры и оставить контакт для обсуждения задачи.\n\n"
+        "Команда /status покажет номер последней сохранённой заявки.",
         reply_markup=main_menu(msg.from_user.id),
     )
 
-# =========================
-# ADMIN STATS
-# =========================
-@router.callback_query(F.data == "admin_stats")
-async def admin_stats(call: CallbackQuery):
-    if call.from_user.id != OWNER_ID:
-        return
 
-    users, starts, cases, lead_started, leads = get_stats()
-
-    text = (
-        "📊 <b>Статистика бота</b>\n\n"
-        f"👤 Пользователей: {users}\n"
-        f"🚪 Зашли: {starts}\n"
-        f"📌 Кейсы: {cases}\n"
-        f"✍️ Начали заявку: {lead_started}\n"
-        f"✅ Заявок: {leads}"
+async def back_home(call: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await record(call.from_user.id, "back_home")
+    await call.message.answer(
+        "Что вас интересует?", reply_markup=main_menu(call.from_user.id)
     )
 
-    await call.message.answer(text, reply_markup=back_menu())
+
+async def page(call: CallbackQuery, state: FSMContext):
+    await state.clear()
+    # Old "reviews" buttons point to verifiable technical evidence.
+    key = "cases" if call.data == "feedback" else call.data
+    await record(call.from_user.id, key)
+    await call.message.answer(PAGES[key][1], reply_markup=back_menu(request=True))
 
 
-# =========================
-# MAIN
-# =========================
+async def leave_request(call: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await record(call.from_user.id, "lead_start")
+    await state.set_state(LeadForm.name)
+    await call.message.answer(
+        "Как к вам обращаться? После отправки контакта бот сохранит имя, контакт, "
+        "Telegram ID и метку первого входа для владельца. Отменить можно кнопкой ниже или /cancel.",
+        reply_markup=back_menu(),
+    )
+
+
+async def cancel(msg: Message, state: FSMContext):
+    await state.clear()
+    await msg.answer(
+        "Ввод завершён. Уже сохранённые заявки остаются в базе.",
+        reply_markup=main_menu(msg.from_user.id),
+    )
+
+
+async def lead_name(msg: Message, state: FSMContext):
+    name = (msg.text or "").strip()
+    if not 1 <= len(name) <= 80 or name.startswith("/") or not name.isprintable():
+        await msg.answer("Напишите имя в одну строку, до 80 символов.")
+        return
+    await state.update_data(name=name)
+    await state.set_state(LeadForm.contact)
+    await msg.answer(
+        "Укажите @username или телефон. Например, @example. "
+        "При отправке этого сообщения заявка будет сохранена.",
+        reply_markup=back_menu(),
+    )
+
+
+def valid_contact(value: str) -> bool:
+    if re.fullmatch(r"@[a-zA-Z][a-zA-Z0-9_]{4,31}", value):
+        return True
+    return (
+        re.fullmatch(r"\+?[0-9 ()-]{7,35}", value) is not None
+        and 7 <= sum(c.isdigit() for c in value) <= 15
+    )
+
+
+async def send_owner(owner: int, text: str):
+    try:
+        await bot.send_message(owner, text)
+    except AiogramError as exc:
+        raise Rejected(type(exc).__name__, getattr(exc, "retry_after", 0)) from None
+
+
+async def lead_contact(msg: Message, state: FSMContext):
+    data = await state.get_data()
+    contact = (msg.text or "").strip()
+    pending_id = data.get("pending_message_id")
+    message_id = pending_id or msg.message_id
+    if contact == "/retry":
+        contact = data.get("pending_contact", "")
+    if not valid_contact(contact):
+        await msg.answer(
+            "Нужен контакт для ответа. Укажите @username или телефон из 7–15 цифр."
+        )
+        return
+
+    try:
+        lead_id = await asyncio.to_thread(
+            store.submit,
+            msg.from_user.id,
+            message_id,
+            data["name"],
+            contact,
+            **({"recover_existing": True} if pending_id is not None else {}),
+        )
+    except sqlite3.Error as exc:
+        LOG.warning("submission failed (%s)", type(exc).__name__)
+        # A retry is the same operation, even if the previous commit succeeded
+        # and its acknowledgement was lost.
+        await state.update_data(pending_contact=contact, pending_message_id=message_id)
+        await msg.answer(
+            "Не удалось сохранить заявку или подтвердить сохранение. Нажмите /retry, чтобы повторить, "
+            "или отправьте другой контакт. Возврат в меню закроет форму; уже сохранённые заявки останутся.",
+            reply_markup=back_menu(),
+        )
+        return
+    except ValueError:
+        await msg.answer(
+            "Проверьте последнюю заявку через /status и отправьте контакт новым сообщением."
+        )
+        return
+
+    receipt_note = ""
+    if pending_id is not None:
+        try:
+            committed = await asyncio.to_thread(store.lead, lead_id)
+            if committed is not None and committed["contact"] != contact:
+                receipt_note = "Сохранён прежний контакт; он не изменён. Для новой заявки откройте форму заново.\n"
+        except sqlite3.Error:
+            receipt_note = "Если прежде был сохранён прежний контакт, он не изменён.\n"
+    await state.clear()
+    notified = False
+    try:
+        await deliver(store, send_owner, OWNER_ID, lead_id)
+        entry = await asyncio.to_thread(store.notification, lead_id)
+        notified = entry is not None and entry["status"] == "sent"
+    except sqlite3.Error as exc:
+        LOG.warning("delivery result unavailable (%s)", type(exc).__name__)
+
+    result = (
+        "Telegram принял уведомление для владельца."
+        if notified
+        else "Отправка уведомления владельцу не подтверждена."
+    )
+    await msg.answer(
+        f"Заявка сохранена под №{lead_id}. {result}\n"
+        f"{receipt_note}"
+        "Повторно отправлять заявку не нужно. Проверить статус можно через /status.",
+        reply_markup=main_menu(msg.from_user.id),
+    )
+
+
+async def no_pending(msg: Message):
+    await msg.answer(
+        "В памяти нет незавершённой попытки. Проверьте /status. "
+        "Если нужной заявки нет, начните заново через /start."
+    )
+
+
+async def status(msg: Message):
+    try:
+        row = await asyncio.to_thread(store.latest, msg.from_user.id)
+    except sqlite3.Error:
+        await msg.answer("Не удалось проверить статус. Попробуйте позже.")
+        return
+    if row:
+        result = (
+            "Telegram принял уведомление для владельца."
+            if row["status"] == "sent"
+            else "Доставка уведомления не подтверждена."
+        )
+        await msg.answer(
+            f"Последняя заявка №{row['id']} · {STAGES[row['stage']]} · {escape(row['created_at'] or '—')}\n{result}"
+        )
+    else:
+        await msg.answer("Сохранённых заявок нет. Начать можно через /start.")
+
+
+def stats_text(page_number: int) -> str:
+    totals, sources = store.stats(OWNER_ID, page_number)
+    lines = [
+        "<b>Воронка за всё время</b> · без владельца",
+        f"Пользователи · {totals['users']}   /start · {totals['starts']}",
+        f"Кейсы · {totals['cases']}   Открыли форму · {totals['forms']}",
+        f"Сохранено заявок · {totals['leads']}",
+        "",
+        f"<b>Первый учтённый /start</b> · стр. {page_number}",
+        "Вошли / оставили заявку (чел.) / всего заявок",
+    ]
+    lines.extend(
+        f"<code>{escape(row['source'])}</code> · {row['starts']} / {row['converted']} / {row['leads']}"
+        for row in sources
+    )
+    lines.append(
+        "Метки задаёт ссылка или отправитель. Без данных учтены и старые заявки."
+    )
+    if len(sources) == 10:
+        lines.append(f"Следующая страница · /stats {page_number + 1}")
+    return "\n".join(lines)
+
+
+def queue_text(page_number: int) -> str:
+    counts, rows = store.queue(page_number)
+    lines = [
+        f"<b>Уведомления</b> · стр. {page_number}",
+        f"Ожидают · {counts.get('pending', 0)}   В работе · {counts.get('sending', 0)}",
+        f"Telegram принял · {counts.get('sent', 0)}   Остановлены · {counts.get('dead', 0)}",
+        "",
+    ]
+    pause = store.paused_until()
+    if pause:
+        until = datetime.fromtimestamp(pause, UTC).strftime("%d.%m %H:%M:%S")
+        lines.append(f"Пауза по ограничению Telegram до {until} UTC.")
+    for row in rows:
+        when = datetime.fromtimestamp(row["due"], UTC).strftime("%d.%m %H:%M:%S")
+        state = {
+            "dead": "остановлено",
+            "pending": f"повтор с {when} UTC",
+            "sending": f"в работе до {when} UTC",
+        }[row["status"]]
+        lines.append(
+            f"№{row['lead_id']} · {state} · попыток {row['total']} · {escape(row['error'] or '—')}"
+        )
+    lines.append(
+        "Карточка · /lead НОМЕР\nВернуть остановленное уведомление · /requeue НОМЕР"
+    )
+    if len(rows) == 10:
+        lines.append(f"Следующая страница · /queue {page_number + 1}")
+    return "\n".join(lines)
+
+
+async def admin_reply(msg: Message, action: str, number: int):
+    try:
+        if action in ("stats", "queue"):
+            text = await asyncio.to_thread(
+                stats_text if action == "stats" else queue_text, number
+            )
+        elif action == "inbox":
+            rows = await asyncio.to_thread(store.inbox, OWNER_ID, number)
+            lines = [f"<b>Открытые заявки · стр. {number}</b>"]
+            for row in rows:
+                lines.append(f"№{row['id']} · {STAGES[row['stage']]} · {escape(row['created_at'][:16].replace('T',' '))} UTC")
+            if not rows:
+                lines.append("Здесь нет открытых заявок.")
+            else:
+                lines.append("Карточка /lead НОМЕР · Взять /take НОМЕР · Закрыть /done НОМЕР")
+            if len(rows) == 10:
+                lines.append(f"Дальше /inbox {number + 1}")
+            text = "\n".join(lines)
+        elif action in ("take", "done"):
+            changed = await asyncio.to_thread(store.progress, OWNER_ID, number, action)
+            if changed:
+                stage = STAGES["taken" if action=="take" else "done"]
+                text = f"Заявка №{number} {stage}. Открытые заявки /inbox"
+            else:
+                text = "Сначала проверьте /inbox. Закрыть можно только заявку в работе."
+        elif action == "lead":
+            row = await asyncio.to_thread(store.lead, number)
+            text = card(row) if row else "Заявка не найдена."
+        elif action == "requeue":
+            changed = await asyncio.to_thread(store.requeue, number)
+            text = (
+                "Уведомление возвращено в очередь."
+                if changed
+                else "Нельзя повторить. Проверьте номер и состояние через /queue."
+            )
+        else:
+            return
+    except sqlite3.Error:
+        text = "База недоступна. Проверьте состояние очереди позже."
+    await msg.answer(text, reply_markup=back_menu())
+
+
+async def admin_command(msg: Message):
+    if msg.from_user.id != OWNER_ID or msg.chat.id != OWNER_ID:
+        return
+    command, *args = (msg.text or msg.caption or "").split()
+    action = command.split("@", 1)[0].lstrip("/").lower()
+    if not args and action in ("stats", "queue", "inbox"):
+        args = ["1"]
+    if len(args) != 1 or not re.fullmatch(r"[1-9][0-9]{0,17}", args[0]):
+        await msg.answer("Укажите положительный номер, например /lead 7.")
+        return
+    if action in ("stats", "queue", "inbox") and int(args[0]) > MAX_PAGE:
+        await msg.answer(f"Укажите номер страницы от 1 до {MAX_PAGE}.")
+        return
+    await admin_reply(msg, action, int(args[0]))
+
+
+async def admin_callback(call: CallbackQuery):
+    if call.from_user.id == OWNER_ID and call.message.chat.id == OWNER_ID:
+        await admin_reply(call.message, call.data.removeprefix("admin_"), 1)
+
+
+def dispatcher() -> Dispatcher:
+    router = Router()
+    router.message.filter(
+        F.chat.type == "private",
+        F.from_user,
+        lambda msg: msg.from_user.id == msg.chat.id,
+    )
+    router.callback_query.filter(
+        F.message.chat.type == "private",
+        F.message.func(lambda m: isinstance(m, Message)),
+        lambda call: call.message.chat.id == call.from_user.id,
+    )
+    router.callback_query.middleware(CallbackAnswerMiddleware(pre=True))
+    router.message.register(start_handler, Command("start"))
+    router.message.register(cancel, Command("cancel"))
+    router.message.register(status, Command("status"))
+    router.message.register(admin_command, Command("stats", "queue", "lead", "requeue", "inbox", "take", "done"))
+    router.message.register(lead_name, LeadForm.name)
+    router.message.register(lead_contact, LeadForm.contact)
+    router.message.register(no_pending, Command("retry"))
+    router.callback_query.register(back_home, F.data == "back_home")
+    router.callback_query.register(leave_request, F.data == "leave_request")
+    router.callback_query.register(
+        admin_callback, F.data.in_({"admin_stats", "admin_queue", "admin_inbox"})
+    )
+    router.callback_query.register(page, F.data.in_(set(PAGES) | {"feedback"}))
+    dp = Dispatcher(storage=MemoryStorage(), events_isolation=SimpleEventIsolation())
+    dp.include_router(router)
+    return dp
+
+
 async def main():
-    logging.info("🚀 SmartCloserBot запущен")
-    await dp.start_polling(bot)
+    global bot, OWNER_ID, store
+    load_dotenv(Path(__file__).with_name(".env"))
+    token = os.getenv("TOKEN", "").strip()
+    owner = os.getenv("OWNER_ID", "").strip()
+    if not token or not re.fullmatch(r"[1-9][0-9]{0,17}", owner):
+        raise SystemExit("Задайте TOKEN и положительный OWNER_ID личного чата.")
+    OWNER_ID = int(owner)
+    store = Store(os.getenv("SMARTCLOSER_DB") or DB_PATH)
+    async with Bot(
+        token=token, default=DefaultBotProperties(parse_mode=ParseMode.HTML)
+    ) as bot:
+        store.initialize(OWNER_ID, bot_id=bot.id)
+        dp = dispatcher()
+        # Exit polling on an unexpected worker crash rather than silently losing background delivery.
+        async with asyncio.TaskGroup() as tasks:
+            delivery = tasks.create_task(worker(store, send_owner, OWNER_ID))
+            try:
+                await dp.start_polling(bot, close_bot_session=False)
+            finally:
+                delivery.cancel()
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     asyncio.run(main())
