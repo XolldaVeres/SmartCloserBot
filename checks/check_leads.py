@@ -30,7 +30,7 @@ def load_bot(source, work):
         "aiogram.filters": NS(Command=Mock()),
         "aiogram.fsm.state": NS(State=object, StatesGroup=object),
         "aiogram.fsm.context": NS(FSMContext=object),
-        "aiogram.fsm.storage.memory": NS(MemoryStorage=Mock()),
+        "aiogram.fsm.storage.memory": NS(MemoryStorage=Mock(), SimpleEventIsolation=Mock()),
         "aiogram.client.default": NS(DefaultBotProperties=Mock()),
         "aiogram.utils.media_group": NS(MediaGroupBuilder=Mock()),
     }
@@ -66,7 +66,7 @@ async def scenario(source, case, work):
     mod = load_bot(source, work)
     form = Form()
     user = NS(id=42, first_name="Тест", username="test")
-    msg = NS(from_user=user, answer=AsyncMock())
+    msg = NS(from_user=user, chat=NS(type="private"), answer=AsyncMock())
     call = NS(from_user=user, message=msg)
     send = mod["bot"].send_message
     steps = mod["LeadForm"]
