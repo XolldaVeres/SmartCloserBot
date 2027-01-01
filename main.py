@@ -9,7 +9,10 @@ import os
 import sqlite3
 import asyncio
 import logging
+import re
+from contextlib import closing
 from datetime import datetime
+from html import escape
 
 from dotenv import load_dotenv
 
@@ -25,7 +28,7 @@ from aiogram.enums import ParseMode
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
-from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
 from aiogram.client.default import DefaultBotProperties
 from aiogram.utils.media_group import MediaGroupBuilder
 
@@ -48,7 +51,8 @@ bot = Bot(
     default=DefaultBotProperties(parse_mode=ParseMode.HTML)
 )
 
-dp = Dispatcher(storage=MemoryStorage())
+# Resolve the FSM step under a per-conversation lock before selecting a handler.
+dp = Dispatcher(storage=MemoryStorage(), events_isolation=SimpleEventIsolation())
 router = Router()
 dp.include_router(router)
 
@@ -133,7 +137,7 @@ def log_event(user_id: int, event: str):
         conn.commit()
 
 def save_lead(user_id: int, name: str, contact: str):
-    with get_db() as conn:
+    with closing(get_db()) as conn, conn:
         cur = conn.cursor()
         cur.execute("""
         INSERT INTO leads (user_id, name, contact, created_at)
@@ -144,7 +148,13 @@ def save_lead(user_id: int, name: str, contact: str):
             contact,
             now_str()
         ))
-        conn.commit()
+        # A trigger can silently skip, remove or change the inserted row.
+        # Check inside the transaction. The caller only gets a result after COMMIT.
+        if cur.rowcount != 1 or conn.execute(
+            "SELECT user_id, name, contact FROM leads WHERE id = ?", (cur.lastrowid,)
+        ).fetchone() != (user_id, name, contact):
+            raise sqlite3.IntegrityError("Lead was not persisted as submitted")
+
 
 def get_stats():
     with get_db() as conn:
@@ -284,7 +294,8 @@ async def start_handler(msg: Message, state: FSMContext):
 
 
 @router.callback_query(F.data == "back_home")
-async def back_home(call: CallbackQuery):
+async def back_home(call: CallbackQuery, state: FSMContext):
+    await state.clear()
     # analytics (optional)
     try:
         register_user(call.from_user)
@@ -578,65 +589,103 @@ async def use_cases_handler(call: CallbackQuery):
 # =========================
 @router.callback_query(F.data == "leave_request")
 async def leave_request(call: CallbackQuery, state: FSMContext):
+    if not call.message or call.message.chat.type != "private":
+        await call.answer("Для заявки открой личный чат с ботом.", show_alert=True)
+        return
     try:
         register_user(call.from_user)
         log_event(call.from_user.id, "lead_start")
     except Exception as e:
         logging.error(f"[ANALYTICS lead_start ERROR] {e}")
 
+    await state.clear()
     await state.set_state(LeadForm.name)
     await call.message.answer(
-        "✍️ Как тебя зовут?",
+        "✍️ Как тебя зовут? Для отмены отправь /cancel.",
         reply_markup=back_menu()
+    )
+
+
+@router.message(Command("cancel"))
+async def cancel_form(msg: Message, state: FSMContext):
+    await state.clear()
+    await msg.answer(
+        "Форма закрыта. Уже сохранённые заявки остаются в базе.",
+        reply_markup=main_menu(msg.from_user.id),
     )
 
 
 @router.message(LeadForm.name)
 async def lead_name(msg: Message, state: FSMContext):
     name = (msg.text or "").strip()
-    if not name:
+    if not name or name.startswith("/") or not name.isprintable() or len(name) > 80:
         await msg.answer(
-            "Напиши, пожалуйста, имя, чтобы я понимал, как к тебе обращаться."
+            "Напиши, пожалуйста, имя в одну строку, до 80 символов."
         )
         return
 
     await state.update_data(name=name)
     await state.set_state(LeadForm.contact)
     await msg.answer(
-        "📲 Оставь удобный контакт: @username или телефон."
+        "📲 Оставь удобный контакт: @username или телефон.",
+        reply_markup=back_menu(),
     )
 
 
 @router.message(LeadForm.contact)
 async def lead_contact(msg: Message, state: FSMContext):
+    data = await state.get_data()
     contact = (msg.text or "").strip()
-    if not contact:
+    if contact == "/retry":
+        contact = data.get("pending_contact", "")
+    username = re.fullmatch(r"@[a-zA-Z][a-zA-Z0-9_]{4,31}", contact)
+    phone = (re.fullmatch(r"\+?[0-9 ()-]{7,35}", contact)
+             and 7 <= sum(c.isdigit() for c in contact) <= 15)
+    if not username and not phone:
         await msg.answer(
-            "Нужен контакт, чтобы я мог ответить. Напиши @username или телефон."
+            "Нужен контакт, чтобы я мог ответить. Напиши @username или телефон из 7–15 цифр."
         )
         return
 
-    data = await state.get_data()
     name = data.get("name", "—")
 
     try:
-        save_lead(msg.from_user.id, name, contact)
-    except Exception as e:
-        logging.error(f"[SAVE LEAD ERROR] {e}")
+        await asyncio.to_thread(save_lead, msg.from_user.id, name, contact)
+    except sqlite3.Error as error:
+        logging.warning("Lead write failed (%s)", type(error).__name__)
+        await state.update_data(pending_contact=contact)
+        await msg.answer(
+            "Не удалось сохранить заявку. Нажми /retry, чтобы повторить, "
+            "или отправь другой контакт. Возврат в меню отменит заявку.",
+            reply_markup=back_menu(),
+        )
+        return
 
+    # Запись уже зафиксирована. Сбой отправки сообщения не должен повторять INSERT.
+    await state.clear()
     text = (
         "📩 <b>Новая заявка</b>\n\n"
-        f"👤 Имя: {name}\n"
-        f"📲 Контакт: {contact}\n"
+        f"👤 Имя: {escape(name)}\n"
+        f"📲 Контакт: {escape(contact)}\n"
         f"🆔 User ID: <code>{msg.from_user.id}</code>\n"
         f"⌚ Время: {now_str()}"
     )
 
+    notified = False
     try:
         if OWNER_ID:
             await bot.send_message(OWNER_ID, text)
+            notified = True
     except Exception as e:
-        logging.error(f"[OWNER_NOTIFY ERROR] {e}")
+        logging.warning("Owner notification failed (%s)", type(e).__name__)
+
+    if not notified:
+        await msg.answer(
+            "Заявка сохранена. Отправка уведомления владельцу не подтверждена. "
+            "Повторно отправлять заявку не нужно.",
+            reply_markup=main_menu(msg.from_user.id),
+        )
+        return
 
     await msg.answer(
         "✅ Спасибо! Заявка сохранена.\n\n"
@@ -645,8 +694,6 @@ async def lead_contact(msg: Message, state: FSMContext):
         "Пока можешь посмотреть примеры проектов в боте.",
         reply_markup=main_menu(msg.from_user.id),
     )
-
-    await state.clear()
 
 
 # =========================
